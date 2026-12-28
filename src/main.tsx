@@ -7,6 +7,8 @@ import {
   Ellipsis,
   Eye,
   EyeOff,
+  Link2,
+  KeyRound,
   RefreshCw,
   Download,
   LogOut,
@@ -66,19 +68,25 @@ function Login({ connect }: { connect: (s: Session) => void }) {
         <Logo />
         <label>
           Gitee 仓库地址
-          <input
-            autoComplete="off"
-            type="url"
-            required
-            spellCheck={false}
-            autoCapitalize="none"
-            disabled={busy}
-          />
+          <span className="secret">
+            <Link2 aria-hidden="true" />
+            <input
+              placeholder="请输入完整的仓库 URL"
+              autoComplete="off"
+              type="url"
+              required
+              spellCheck={false}
+              autoCapitalize="none"
+              disabled={busy}
+            />
+          </span>
         </label>
         <label>
           Access Token
           <span className="secret">
+            <KeyRound aria-hidden="true" />
             <input
+              placeholder="请输入访问令牌"
               autoComplete="new-password"
               type={visible ? "text" : "password"}
               autoCapitalize="none"

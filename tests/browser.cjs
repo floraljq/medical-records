@@ -143,6 +143,7 @@ const png = Buffer.from(
       await p.screenshot({
         path: output + "/" + name + ".png",
         fullPage: false,
+        animations: "disabled",
       });
       assert(
         await p.evaluate(
@@ -166,6 +167,13 @@ const png = Buffer.from(
       samples.slice(0, 5).map((x) => x.visitType),
     );
     await shot("dash");
+    await p.locator(".metric").nth(1).click();
+    assert.equal(
+      await p.locator(".breakdown strong").innerText(),
+      await p.locator(".metric strong").nth(1).innerText(),
+    );
+    await shot("summary");
+    await click("关闭");
     for (const [width, height] of [
       [851, 600],
       [1024, 768],
@@ -176,6 +184,18 @@ const png = Buffer.from(
       [1920, 1080],
     ]) {
       await p.setViewportSize({ width, height });
+      const fits = () =>
+        p.evaluate(() => {
+          const box = (q) => document.querySelector(q).getBoundingClientRect();
+          return (
+            box(".matrixrow:last-child button:last-child").bottom <=
+              box(".heat").bottom &&
+            box(".trend h2").height < 30 &&
+            document.querySelector(".trend .sectionHead").scrollWidth <=
+              box(".trend").width
+          );
+        });
+      assert(await fits(), width + " heatmap and chart");
       const size = await p.evaluate(() => [
         document.documentElement.scrollHeight,
         Math.round(
@@ -183,7 +203,12 @@ const png = Buffer.from(
         ),
         document.documentElement.scrollWidth,
       ]);
+      const december = p.locator('.matrix button[aria-label^="2026-12"]');
+      assert.equal(await december.innerText(), "1");
       await click("医疗费用");
+      assert(await fits(), width + " cost heatmap and chart");
+      assert.equal(await december.innerText(), String(samples[0].amount));
+      if (width === 1440) await shot("cost");
       assert.equal(
         await p.evaluate(() => document.documentElement.scrollHeight),
         height,
@@ -191,11 +216,32 @@ const png = Buffer.from(
       await click("就诊次数");
       console.log(width, height, size);
       assert.deepEqual(size, [height, height, width]);
-      if (width === 1280 || width === 1440) await shot("screen" + width);
+      if (width === 851 || width === 1280 || width === 1440)
+        await shot("screen" + width);
     }
     for (const width of [320, 390, 430, 850, 1024]) {
       await p.setViewportSize({ width, height: 880 });
       await shot("mobile" + width);
+      if (width <= 430) {
+        await click("1–6 月");
+        assert.equal(await p.locator(".matrix button:visible").count(), 30);
+        assert.equal(
+          await p.locator('.matrix button[aria-label^="2026-12"]').isVisible(),
+          false,
+        );
+        await click("7–12 月");
+        assert(
+          await p.locator('.matrix button[aria-label^="2026-12"]').isVisible(),
+        );
+        await click("医疗费用");
+        assert(
+          await p
+            .locator('.matrix button[aria-label^="2026-12"] .cellAmount')
+            .isVisible(),
+        );
+        await shot("mobileCost" + width);
+        await click("就诊次数");
+      }
     }
     await p.setViewportSize({ width: 1440, height: 800 });
     assert.equal(await p.getByText("按月查看").count(), 0);
@@ -278,6 +324,11 @@ const png = Buffer.from(
     await click("完成");
     await click("新增就诊");
     await shot("editor");
+    for (const name of ["复查", "轻微"]) {
+      const option = p.getByRole("radio", { name, exact: true });
+      await option.check();
+      assert(await option.isChecked());
+    }
     await p.getByLabel("就诊原因").fill("模拟新增");
     await p.locator(".drawer .attach").scrollIntoViewIfNeeded();
     await p

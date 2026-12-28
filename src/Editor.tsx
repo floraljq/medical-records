@@ -133,7 +133,7 @@ export function Editor({
           </div>
           <div>
             就诊类型
-            <div className="radios">
+            <div className="radios" role="radiogroup" aria-label="就诊类型">
               {types.map((x) => (
                 <label key={x}>
                   <input
@@ -142,14 +142,14 @@ export function Editor({
                     checked={x === v.visitType}
                     onChange={() => set({ ...v, visitType: x })}
                   />
-                  {x}
+                  <Badge v={x} />
                 </label>
               ))}
             </div>
           </div>
           <div>
             病情程度（选填）
-            <div className="radios">
+            <div className="radios" role="radiogroup" aria-label="病情程度">
               {[...levels, null].map((x) => (
                 <label key={x || "null"}>
                   <input
@@ -158,7 +158,7 @@ export function Editor({
                     checked={x === v.severity}
                     onChange={() => set({ ...v, severity: x })}
                   />
-                  {x ? <Badge v={x} /> : "暂不评级"}
+                  <Badge v={x ?? "暂不评级"} />
                 </label>
               ))}
             </div>
@@ -167,7 +167,7 @@ export function Editor({
             <label key={k}>
               {k === "remarks" ? "备注" : "病情详述"}
               <textarea
-                rows={1}
+                rows={2}
                 value={v[k]}
                 onChange={(e) => set({ ...v, [k]: e.target.value })}
               />

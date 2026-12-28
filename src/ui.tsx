@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import {
-  FolderPlus,
+  Activity,
   X,
   Check,
   Minus,
@@ -18,7 +18,7 @@ import { type Visit } from "./model";
 export function Logo() {
   return (
     <span className="brand">
-      <FolderPlus size={36} strokeWidth={2.2} />
+      <Activity aria-hidden="true" size={36} strokeWidth={2.3} />
       个人就诊档案
     </span>
   );

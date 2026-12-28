@@ -57,7 +57,7 @@ export function Attachments({ visit, expanded, edit, preview }: Props) {
               <summary>
                 <Icon
                   size={19}
-                  color={["#397ac0", "#7867b0", "#bc5471", "#a36a26"][i]}
+                  color={["#147364", "#7867b0", "#bc5471", "#a36a26"][i]}
                 />
                 {labels[group]}
                 <small>{n} 份</small>

@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import {
   CalendarDays,
   Paperclip,
+  FileImage,
+  FileText,
   Search,
   X,
   ChevronRight,
@@ -138,7 +140,8 @@ export function Archive({
   return (
     <main className={"archive " + (v ? "split" : "")}>
       <div className="browse">
-        <nav className="tabs">
+        <nav className="tabs" aria-label="档案视图">
+          <h2>就诊档案</h2>
           {["按就诊", "按附件"].map((l, i) => (
             <button
               key={l}
@@ -155,6 +158,7 @@ export function Archive({
             <Search />
             <input
               type="search"
+              aria-label="搜索就诊档案"
               placeholder="搜索就诊原因、地点、科室、备注"
               value={q}
               onChange={(e) => search(e.target.value)}
@@ -246,9 +250,7 @@ export function Archive({
               >
                 <span>{day(r)}</span>
                 <span>{r.department || "—"}</span>
-                <button onClick={() => pick(r)} title={r.symptom}>
-                  {r.symptom}
-                </button>
+                <button title={r.symptom}>{r.symptom}</button>
                 <span className="typeCell">
                   <small className="mobile">类型</small>
                   <Badge v={r.visitType} />
@@ -289,9 +291,13 @@ export function Archive({
                       key={path}
                       onClick={() => ops.preview(r.attachments[g], i)}
                     >
-                      <Paperclip size={15} />
-                      {labels[g]} {i + 1} ·{" "}
-                      {path.split(".").pop()?.toUpperCase()}
+                      {/\.pdf$/i.test(path) ? (
+                        <FileText className="pdfIcon" />
+                      ) : (
+                        <FileImage />
+                      )}
+                      {labels[g]} {i + 1}
+                      <small>{path.split(".").pop()?.toUpperCase()}</small>
                     </button>
                   )),
                 )}

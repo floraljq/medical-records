@@ -1,5 +1,8 @@
 import { useState, useEffect } from "react";
 import {
+  CalendarRange,
+  ChartSpline,
+  History,
   Stethoscope,
   Coins,
   Calculator,
@@ -15,6 +18,23 @@ const colors = Array.from({ length: 5 }, (_, i) => "var(--heat-" + i + ")");
 const months = Array.from({ length: 12 }, (_, i) =>
   String(i + 1).padStart(2, "0"),
 );
+function metricValue(value: string) {
+  if (value.startsWith("¥"))
+    return (
+      <>
+        <span>¥</span>
+        {value.slice(1)}
+      </>
+    );
+  const [number, unit] = value.split(" ");
+  return unit ? (
+    <>
+      {number} <span>{unit}</span>
+    </>
+  ) : (
+    number
+  );
+}
 function tip(k: string, v: Visit[]) {
   const a = stats(v);
   return (
@@ -46,6 +66,7 @@ export function Dashboard({
 }) {
   const [today, date] = useState(beijing().slice(0, 10)),
     [cost, mode] = useState(false),
+    [half, setHalf] = useState(+today.slice(5, 7) > 6 ? 1 : 0),
     [panel, show] = useState(""),
     [hover, focus] = useState("");
   useEffect(() => {
@@ -80,7 +101,7 @@ export function Dashboard({
     "最高 " + a.max,
     latest || "暂无记录",
   ];
-  const summary = stats(by(panel)),
+  const summary = panel === "费用摘要" ? a : stats(by(panel)),
     annual = ys.map((y) => stats(by(String(y))));
   const step = Math.max(1, Math.ceil(Math.max(...annual.map((x) => x.n)) / 3));
   const ceil = Math.max(1, Math.max(...annual.map((x) => x.total)) / 300),
@@ -112,7 +133,7 @@ export function Dashboard({
       <div className="metrics">
         {[Stethoscope, Coins, Calculator, CalendarDays].map((Icon, i) => (
           <button
-            className="card metric"
+            className="metric"
             key={i}
             onClick={() =>
               i === 1
@@ -122,11 +143,9 @@ export function Dashboard({
                   : go("")
             }
           >
-            <span className="metricIcon">
-              <Icon />
-            </span>
             <span>
-              <span>
+              <span className="metricLabel">
+                <Icon aria-hidden="true" />
                 {
                   [
                     "累计就诊次数",
@@ -137,7 +156,7 @@ export function Dashboard({
                 }
               </span>
               <strong className={values[i].length > 9 ? "long" : ""}>
-                {values[i]}
+                {metricValue(values[i])}
               </strong>
               <small>{hints[i]}</small>
             </span>
@@ -146,7 +165,10 @@ export function Dashboard({
       </div>
       <section className="card heat">
         <div className="sectionHead">
-          <h2>就诊分布</h2>
+          <h2>
+            <CalendarRange />
+            就诊分布
+          </h2>
           <span className="switch">
             {["就诊次数", "医疗费用"].map((l, i) => (
               <button
@@ -192,10 +214,21 @@ export function Dashboard({
             </button>
           </span>
         </div>
-        <div className="matrix">
+        <div className="halves" role="group" aria-label="月份范围">
+          {["1–6 月", "7–12 月"].map((label, i) => (
+            <button
+              key={i}
+              aria-pressed={half === i}
+              onClick={() => setHalf(i)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="matrix" data-half={half}>
           <span />
           {months.map((m) => (
-            <span key={m}>
+            <span key={m} data-period={+m > 6 ? 1 : 0}>
               {+m}
               <span className="monthUnit">月</span>
             </span>
@@ -218,9 +251,11 @@ export function Dashboard({
                         : total <= 100000
                           ? 3
                           : 4;
+                const amount = String(total / 100);
                 return future ? (
                   <button
                     key={k}
+                    data-period={+m > 6 ? 1 : 0}
                     disabled
                     className="future"
                     aria-label={k + " 尚未到来"}
@@ -228,10 +263,28 @@ export function Dashboard({
                 ) : (
                   <button
                     key={k}
+                    data-period={+m > 6 ? 1 : 0}
                     {...info(k)}
+                    className={idx === 4 ? "deep" : ""}
                     style={{ backgroundColor: colors[idx] }}
                   >
-                    {cost && n > 0 && !total ? "○" : ""}
+                    {!n ? null : !cost ? (
+                      n
+                    ) : !total ? (
+                      "○"
+                    ) : (
+                      <span
+                        className={
+                          amount.length <= 4
+                            ? "cellAmount shortAmount"
+                            : amount.length <= 6
+                              ? "cellAmount"
+                              : "cellAmount wideAmount"
+                        }
+                      >
+                        {amount}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -257,7 +310,10 @@ export function Dashboard({
       <div className="lower">
         <section className="card trend">
           <div className="sectionHead">
-            <h2>年度就诊趋势</h2>
+            <h2>
+              <ChartSpline />
+              年度就诊趋势
+            </h2>
             <small>
               <i />
               费用（元） <em />
@@ -307,7 +363,10 @@ export function Dashboard({
         </section>
         <section className="card recent">
           <div className="sectionHead">
-            <h2>最近就诊</h2>
+            <h2>
+              <History />
+              最近就诊
+            </h2>
             <button onClick={() => go("")}>
               查看全部
               <ChevronRight size={18} />
@@ -341,34 +400,40 @@ export function Dashboard({
       </div>
       {panel && (
         <Modal title={panel} close={() => show("")}>
-          <div className="detailsBody">
-            {panel === "费用摘要" ? (
-              <>
-                <p>全部历史 · 报销前费用</p>
-                <p>单次中位数　{a.median}</p>
-                <p>最高单次　{a.max}</p>
-                <p>零费用　{a.zero} 次</p>
-                <p>
-                  最高 {Math.min(5, a.n)} 笔占比　{a.share}
-                </p>
-                <button className="primary" onClick={() => go("")}>
-                  查看就诊档案
-                </button>
-              </>
-            ) : (
-              <>
-                <p>
-                  {summary.n} 次就诊 · {summary.days} 天
-                </p>
-                <p>费用合计　{money(summary.total)}</p>
-                <p>
-                  均次 {summary.mean}　最高 {summary.max}
-                </p>
-                <button className="primary" onClick={() => go(panel)}>
-                  查看就诊记录
-                </button>
-              </>
-            )}
+          <div className="detailsBody breakdown">
+            <small>
+              {panel === "费用摘要"
+                ? "全部历史"
+                : summary.n + " 次就诊 · " + summary.days + " 个就诊日"}{" "}
+              · 报销前费用
+            </small>
+            <strong>{money(summary.total)}</strong>
+            <dl>
+              {(panel === "费用摘要"
+                ? [
+                    ["单次中位数", a.median],
+                    ["最高单次", a.max],
+                    ["零费用", a.zero + " 次"],
+                    ["最高 " + Math.min(5, a.n) + " 笔占比", a.share],
+                  ]
+                : [
+                    ["平均每次费用", summary.mean],
+                    ["最高单次", summary.max],
+                  ]
+              ).map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+            <button
+              className="primary"
+              onClick={() => go(panel === "费用摘要" ? "" : panel)}
+            >
+              {panel === "费用摘要" ? "查看就诊档案" : "查看就诊记录"}
+              <ChevronRight />
+            </button>
           </div>
         </Modal>
       )}
