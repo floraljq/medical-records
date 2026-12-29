@@ -89,7 +89,7 @@ const png = Buffer.from(
     p.on("console", (m) => {
       if (m.type() === "error") console.log(m.text().slice(0, 200));
     });
-    await p.route("**/*", async (route) => {
+    const mock = async (route) => {
       const req = route.request(),
         url = new URL(req.url()),
         u = url.pathname;
@@ -138,8 +138,15 @@ const png = Buffer.from(
         json: body,
         headers: { "Access-Control-Allow-Origin": "*" },
       });
-    });
+    };
+    await p.route("**/*", mock);
     const shot = async (name) => {
+      await p.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
       await p.screenshot({
         path: output + "/" + name + ".png",
         fullPage: false,
@@ -154,114 +161,133 @@ const png = Buffer.from(
     };
     const click = (name) =>
       p.getByRole("button", { name, exact: true }).first().click();
+    await p.clock.setFixedTime(new Date("2026-12-29T04:30:00Z"));
     await p.goto("https://example.test/visits/");
     await shot("login");
     await p.locator("input").first().fill("https://gitee.com/demo/test.git");
     await p.locator("input").last().fill("mock-secret");
     await click("连接仓库");
-    await p.waitForSelector(".matrix");
+    const rows = p.locator(".tableRow:not(.titles)");
+    await rows.first().waitFor();
     assert.equal(attachments, 0);
-    const typesOnHome = p.locator(".recentrow:not(.titles) .badge");
+    await shot("archive");
+    for (const width of [320, 390, 851, 1024, 1360]) {
+      await p.setViewportSize({ width, height: 880 });
+      await shot("archive" + width);
+      assert(
+        await p
+          .locator(".browse")
+          .evaluate((el) => el.scrollWidth <= el.clientWidth),
+        "archive overflow " + width,
+      );
+    }
+    await p.locator(".categories button").nth(1).click();
+    assert.equal(
+      await rows.count(),
+      samples.filter((v) => v.visitType === "复查").length,
+    );
+    await p.locator(".categories button").nth(1).click();
+    await click("数据分析");
     assert.deepEqual(
-      await typesOnHome.allTextContents(),
+      await p.locator(".recentrow .kind").allTextContents(),
       samples.slice(0, 5).map((x) => x.visitType),
     );
     await shot("dash");
-    await p.locator(".metric").nth(1).click();
-    assert.equal(
-      await p.locator(".breakdown strong").innerText(),
-      await p.locator(".metric strong").nth(1).innerText(),
+    await click("费用摘要");
+    assert(
+      (await p.locator(".totals .sum").innerText()).includes(
+        await p.locator(".breakdown strong").innerText(),
+      ),
     );
     await shot("summary");
     await click("关闭");
+    await click("前一年");
+    await click("后一年");
+    await p.locator('.plot button[aria-label^="2025"]').click();
+    assert.equal(
+      await p.locator(".recentrow").count(),
+      samples.filter((v) => v.date.startsWith("2025")).length,
+    );
+    await p.locator('.plot button[aria-label^="2026"]').click();
+    await p.locator('.months button[aria-label^="2026-12"]').click();
+    assert.equal(await p.locator(".recentrow").count(), 1);
     for (const [width, height] of [
       [851, 600],
+      [901, 650],
       [1024, 768],
       [1280, 720],
       [1366, 768],
       [1440, 900],
       [1536, 864],
       [1920, 1080],
+      [320, 740],
+      [390, 844],
+      [430, 880],
+      [850, 880],
     ]) {
       await p.setViewportSize({ width, height });
-      const fits = () =>
-        p.evaluate(() => {
-          const box = (q) => document.querySelector(q).getBoundingClientRect();
-          return (
-            box(".matrixrow:last-child button:last-child").bottom <=
-              box(".heat").bottom &&
-            box(".trend h2").height < 30 &&
-            document.querySelector(".trend .sectionHead").scrollWidth <=
-              box(".trend").width
-          );
-        });
-      assert(await fits(), width + " heatmap and chart");
-      const size = await p.evaluate(() => [
-        document.documentElement.scrollHeight,
-        Math.round(
-          document.querySelector(".dash").getBoundingClientRect().bottom,
-        ),
-        document.documentElement.scrollWidth,
-      ]);
-      const december = p.locator('.matrix button[aria-label^="2026-12"]');
-      assert.equal(await december.innerText(), "1");
-      await click("医疗费用");
-      assert(await fits(), width + " cost heatmap and chart");
-      assert.equal(await december.innerText(), String(samples[0].amount));
-      if (width === 1440) await shot("cost");
-      assert.equal(
-        await p.evaluate(() => document.documentElement.scrollHeight),
-        height,
-      );
+      await p.locator(".dash").evaluate((el) => (el.scrollTop = 0));
+      await shot("screen" + width);
       await click("就诊次数");
-      console.log(width, height, size);
-      assert.deepEqual(size, [height, height, width]);
-      if (width === 851 || width === 1280 || width === 1440)
-        await shot("screen" + width);
-    }
-    for (const width of [320, 390, 430, 850, 1024]) {
-      await p.setViewportSize({ width, height: 880 });
-      await shot("mobile" + width);
-      if (width <= 430) {
-        await click("1–6 月");
+      const december = p.locator(
+        '.months button[aria-label^="2026-12"] strong',
+      );
+      assert.equal(await december.innerText(), "1");
+      await click("五年热力图");
+      if (width < 670) {
+        await click("上半年");
         assert.equal(await p.locator(".matrix button:visible").count(), 30);
-        assert.equal(
-          await p.locator('.matrix button[aria-label^="2026-12"]').isVisible(),
-          false,
-        );
-        await click("7–12 月");
-        assert(
-          await p.locator('.matrix button[aria-label^="2026-12"]').isVisible(),
-        );
-        await click("医疗费用");
-        assert(
-          await p
-            .locator('.matrix button[aria-label^="2026-12"] .cellAmount')
-            .isVisible(),
-        );
-        await shot("mobileCost" + width);
-        await click("就诊次数");
+        await click("下半年");
       }
+      const cell = p.locator('.matrix button[aria-label^="2026-12"]');
+      await p.locator('.matrix button[aria-label^="2026-11"]').focus();
+      await p.keyboard.press("Tab");
+      if (width > 900) assert(await cell.locator(".tip").isVisible());
+      await cell.click();
+      assert.equal(await p.locator(".recentrow").count(), 1);
+      await p.locator(".dash").evaluate((el) => (el.scrollTop = 0));
+      await shot("heat" + width);
+      await click("医疗费用");
+      assert((await cell.getAttribute("aria-label")).includes("80.00"));
+      const dimensions = await p
+        .locator(".dash")
+        .evaluate((el) => [
+          el.scrollHeight - el.clientHeight,
+          el.scrollWidth - el.clientWidth,
+        ]);
+      assert.equal(dimensions[1], 0, "horizontal overflow " + width);
+      if (width > 850)
+        assert.equal(dimensions[0], 0, "desktop height " + width);
+      console.log(width, dimensions);
+      await click("返回年度趋势");
+      assert.equal(await december.innerText(), "80");
     }
-    await p.setViewportSize({ width: 1440, height: 800 });
-    assert.equal(await p.getByText("按月查看").count(), 0);
-    await p.locator('.matrix button[aria-label^="2026-12"]').click();
-    const rows = p.locator(".tableRow:not(.titles)");
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await click("查看当月记录");
     await rows.first().waitFor();
     assert.equal(await rows.count(), 1);
-    await p.getByLabel("年份", { exact: true }).selectOption("");
-    const month = p.getByLabel("月份", { exact: true });
+    await click("筛选");
+    await shot("filter");
+    await p
+      .getByRole("dialog")
+      .getByLabel("年份", { exact: true })
+      .selectOption("");
     for (let i = 1; i <= 12; i++) {
       const value = String(i).padStart(2, "0");
-      await month.selectOption(value);
+      await p
+        .getByRole("dialog")
+        .getByLabel("月份", { exact: true })
+        .selectOption(value);
+      await p.locator("dialog footer .primary").click();
       assert.equal(
         await rows.count(),
         samples.filter((v) => v.date.slice(5, 7) === value).length,
       );
+      if (i < 12) await click("筛选");
     }
-    await click("按附件");
+    await click("附件浏览");
     await shot("files");
-    await month.selectOption("01");
+    await p.getByLabel("月份", { exact: true }).selectOption("01");
     assert.equal(
       await p.locator(".fileGroup").count(),
       samples.filter(
@@ -271,11 +297,8 @@ const png = Buffer.from(
       ).length,
     );
     await click("清空");
-    await click("数据概览");
-    await click("前一年");
-    await click("医疗费用");
-    await click("后一年");
-    await p.locator(".recentrow:not(.titles)").first().click();
+    await click("数据分析");
+    await p.locator(".recentrow").first().click();
     await p.waitForSelector(".detail");
     assert.deepEqual(
       await rows.locator(".typeCell .badge").allTextContents(),
@@ -291,12 +314,12 @@ const png = Buffer.from(
       assert(
         await rows.evaluateAll((rs) =>
           rs.every((row) => {
-            const type = row.querySelector(".typeCell"),
-              level = row.querySelector(".levelCell");
+            const type = row.querySelector(".typeCell .badge"),
+              level = row.querySelector(".levelCell .badge");
             return (
               [type, level].every(
                 (cell) =>
-                  cell.querySelector(".badge") &&
+                  cell.clientWidth > 0 &&
                   cell.scrollWidth <= cell.clientWidth + 1,
               ) &&
               type.getBoundingClientRect().right <=
@@ -311,10 +334,12 @@ const png = Buffer.from(
     await p.locator(".attach summary").first().click();
     await p.locator(".fileline").first().click();
     await p.waitForSelector(".stage img");
+    await shot("image");
     await click("关闭");
     await p.locator(".attach summary").nth(1).click();
     await p.locator(".fileline").nth(1).click();
     await p.waitForSelector('canvas[width="440"]', { timeout: 8000 });
+    await shot("pdf");
     await click("关闭");
     await click("导出档案");
     const download = p.waitForEvent("download");
@@ -344,7 +369,7 @@ const png = Buffer.from(
     const reason =
       "模拟修改，这是一条需要自然换行的很长很长的就诊原因，检查标题是否从图标右侧开始排列";
     await p.getByLabel("就诊原因").fill(reason);
-    await click("保存记录");
+    await click("保存更改");
     await p.waitForSelector(".drawer", { state: "detached" });
     assert.equal(data.cases[0].symptom, reason);
     await shot("long");
@@ -353,27 +378,27 @@ const png = Buffer.from(
         .locator(".subject")
         .evaluate(
           (el) =>
-            Math.abs(
-              el.querySelector("svg").getBoundingClientRect().top -
-                el.querySelector("strong").getBoundingClientRect().top,
-            ) < 10,
+            el.scrollWidth <= el.clientWidth &&
+            el.querySelector("strong").getClientRects().length > 1,
         ),
     );
     await click("删除就诊");
+    await shot("delete");
     await click("确认删除");
     await p.waitForSelector("dialog", { state: "detached" });
     assert.equal(data.cases.length, 32);
     assert.equal(posts, 3);
     await p.setViewportSize({ width: 390, height: 844 });
     await click("筛选");
+    await shot("phoneFilter");
+    await click("关闭");
     await shot("list");
-    await click("筛选");
     await p.locator(".tableRow:not(.titles)").first().click();
     await shot("phoneDetail");
     await click("编辑");
     await shot("phoneEditor");
     await click("取消");
-    await click("关闭详情");
+    await p.locator(".back").click();
     assert.deepEqual(
       await p.evaluate(() => [
         localStorage.length,
@@ -382,7 +407,8 @@ const png = Buffer.from(
       ]),
       [0, 0, ""],
     );
-    await click("更多");
+    await click("数据管理");
+    await shot("manage");
     await click("打包下载全部数据");
     const whole = p.waitForEvent("download", { timeout: 120000 });
     await p.getByText(/下载 ZIP/).click({ timeout: 120000 });
@@ -396,9 +422,61 @@ const png = Buffer.from(
       if (name.endsWith(".jpg")) assert(Buffer.from(buf).equals(filler));
     console.log("ZIP verified", Object.keys(entries).length, "files");
     await click("完成");
-    await click("更多");
+    await click("数据管理");
     await click("退出登录");
     assert.equal(await p.locator("input").first().inputValue(), "");
+    const mobile = await browser.newPage({
+      hasTouch: true,
+      isMobile: true,
+      viewport: { width: 390, height: 844 },
+    });
+    mobile.setDefaultTimeout(4000);
+    mobile.on("pageerror", (e) => errors.push(e.message));
+    await mobile.route("**/*", mock);
+    await mobile.clock.setFixedTime(new Date("2026-12-29T04:30:00Z"));
+    await mobile.goto("https://example.test/visits/");
+    await mobile.screenshot({ path: output + "/mobileLogin.png" });
+    await mobile
+      .locator("input")
+      .first()
+      .fill("https://gitee.com/demo/test.git");
+    await mobile.locator("input").last().fill("mock-secret");
+    const tap = (name) =>
+      mobile.getByRole("button", { name, exact: true }).first().tap();
+    await tap("连接仓库");
+    await tap("数据分析");
+    await tap("五年热力图");
+    await tap("就诊次数");
+    await mobile.locator('.matrix button[aria-label^="2026-12"]').tap();
+    assert.equal(await mobile.locator(".recentrow").count(), 1);
+    assert.equal(await mobile.locator(".tip:visible").count(), 0);
+    await mobile.locator(".recentrow").tap();
+    await mobile.locator(".back").tap();
+    await mobile.locator(".browse").evaluate((el) => (el.scrollTop = 555));
+    const y = await mobile.locator(".browse").evaluate((el) => el.scrollTop);
+    await mobile.locator(".reason").nth(6).tap();
+    await mobile.locator(".back").tap();
+    assert.equal(
+      await mobile.locator(".browse").evaluate((el) => el.scrollTop),
+      y,
+    );
+    await tap("新增就诊");
+    await tap("取消");
+    await tap("数据管理");
+    await tap("退出登录");
+    data = { lastUpdateTime: "2026-12-29T00:00:00Z", cases: [] };
+    await mobile
+      .locator("input")
+      .first()
+      .fill("https://gitee.com/demo/test.git");
+    await mobile.locator("input").last().fill("mock-secret");
+    await tap("连接仓库");
+    await mobile.getByText("没有匹配的记录").waitFor();
+    await tap("数据分析");
+    assert.equal(await mobile.locator(".plot button").count(), 1);
+    await tap("五年热力图");
+    assert.equal(await mobile.locator(".matrix button:visible").count(), 6);
+    await mobile.close();
     assert.deepEqual(errors, []);
     console.log("browser checks passed");
   } finally {

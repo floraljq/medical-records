@@ -2,6 +2,12 @@
 
 独立静态前端。数据源是 Gitee 私有仓库默认分支根目录的 records.json 和 cases/。登录需要完整 HTTPS 仓库地址和个人 Access Token。仓库所有者从地址解析。不要将凭证写入代码、环境变量、Actions 或网址。
 
+## 使用界面
+
+- 默认进入全部记录。电脑端点击一行打开预览，手机端按年份浏览时间轴。筛选支持年月、地点、科室、就诊类型和病情程度。
+- 数据分析可在医疗费用和就诊次数之间切换。选择年份、月份查看对应记录。热力图可悬停、用键盘聚焦或轻点查看，圆圈表示有就诊且费用为零。累计指标使用全部历史，图表按北京时间显示最近五个自然年，可切换范围。
+- 电脑左下角、手机右上角可进入数据管理，刷新、整库导出或退出。单次导出与编辑在就诊详情内，手机端删除入口在详情右上角。
+
 ## 本地运行
 
 推荐 Node.js 24 和 npm。在项目根目录执行
@@ -19,7 +25,7 @@ npm run preview -- --host 127.0.0.1 --port 4173
 
 1. 使用一个独立的前端仓库，只推送源码包中的文件，包括隐藏目录 .github/workflows。保留 package-lock.json。不要把 Gitee 数据仓库或任何真实档案、备份、清单、凭证放入 GitHub。
 2. 在仓库 Settings → Pages → Build and deployment 中把 Source 选为 GitHub Actions，开启 Enforce HTTPS。
-3. 推送到 main 或 master，或在 Actions 页面手动执行 Publish visit archive。流程安装锁定依赖、运行测试、编译并检查静态文件，仅上传 dist。发布地址见 deploy 步骤。相对资源路径和 #archive 路由支持项目子路径。
+3. 推送到 main 或 master，或在 Actions 页面手动执行 Publish visit archive。流程安装锁定依赖、运行测试、编译并检查静态文件，仅上传 dist。发布地址见 deploy 步骤。相对资源路径和 #archive、#files、#overview 路由支持项目子路径。
 4. 先用不含真实医疗信息的 Gitee 测试私仓验收。确认登录、附件预览、编辑时合并冲突、带附件单次提交、删除、两种导出和刷新退出。仅在验证通过后连接个人仓库。
 
 可用以下内容初始化独立的空测试仓库，作为根目录 records.json。请勿用它覆盖已有文件。

@@ -55,10 +55,7 @@ export function Attachments({ visit, expanded, edit, preview }: Props) {
               open={edit ? undefined : expanded && paths.length > 0}
             >
               <summary>
-                <Icon
-                  size={19}
-                  color={["#147364", "#7867b0", "#bc5471", "#a36a26"][i]}
-                />
+                <Icon size={19} aria-hidden="true" />
                 {labels[group]}
                 <small>{n} 份</small>
                 <ChevronRight size={17} />

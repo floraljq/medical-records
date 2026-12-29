@@ -4,6 +4,7 @@ import {
   type Snapshot,
   type Visit,
   files,
+  day,
   beijing,
   money,
   cents,
@@ -27,7 +28,7 @@ function download(blob: Blob, name: string) {
 function Pdf({ blob }: { blob: Blob }) {
   const canvas = useRef<HTMLCanvasElement>(null),
     [page, flip] = useState(1),
-    [n, count] = useState(0),
+    [doc, setDoc] = useState<import("pdfjs-dist").PDFDocumentProxy>(),
     [err, fail] = useState(false);
   useEffect(() => {
     let disposed = false,
@@ -54,18 +55,8 @@ function Pdf({ blob }: { blob: Blob }) {
         iccUrl: root + "iccs/",
       });
       stop = () => void task.destroy();
-      const doc = await task.promise;
-      if (disposed) return;
-      count(doc.numPages);
-      const p = await doc.getPage(page);
-      if (disposed || !canvas.current) return;
-      const viewport = p.getViewport({
-        scale: Math.min(2, 1600 / p.getViewport({ scale: 1 }).width),
-      });
-      const c = canvas.current;
-      c.width = viewport.width;
-      c.height = viewport.height;
-      await p.render({ canvas: c, viewport }).promise;
+      const loaded = await task.promise;
+      if (!disposed) setDoc(loaded);
     }
     draw().catch(() => {
       if (!disposed) fail(true);
@@ -74,7 +65,33 @@ function Pdf({ blob }: { blob: Blob }) {
       disposed = true;
       stop();
     };
-  }, [blob, page]);
+  }, [blob]);
+  useEffect(() => {
+    if (!doc) return;
+    let disposed = false;
+    let task: import("pdfjs-dist").RenderTask | undefined;
+    async function render(pdf: import("pdfjs-dist").PDFDocumentProxy) {
+      const p = await pdf.getPage(page);
+      if (disposed || !canvas.current) return;
+      const base = p.getViewport({ scale: 1 });
+      const viewport = p.getViewport({
+        scale: Math.min(2, 1600 / base.width, 3000 / base.height),
+      });
+      const c = canvas.current;
+      c.width = viewport.width;
+      c.height = viewport.height;
+      task = p.render({ canvas: c, viewport });
+      await task.promise;
+    }
+    render(doc).catch(() => {
+      if (!disposed) fail(true);
+    });
+    return () => {
+      disposed = true;
+      task?.cancel();
+    };
+  }, [doc, page]);
+  const n = doc?.numPages ?? 0;
   return err ? (
     <p>无法显示 PDF，请下载原件。</p>
   ) : (
@@ -166,9 +183,19 @@ export function Preview({
         <button disabled={at === paths.length - 1} onClick={() => move(at + 1)}>
           下一份
         </button>
-        <button onClick={() => scale(Math.max(0.5, zoom - 0.25))}>−</button>
+        <button
+          aria-label="缩小"
+          onClick={() => scale(Math.max(0.5, zoom - 0.25))}
+        >
+          −
+        </button>
         {Math.round(zoom * 100)}%
-        <button onClick={() => scale(Math.min(4, zoom + 0.25))}>＋</button>
+        <button
+          aria-label="放大"
+          onClick={() => scale(Math.min(4, zoom + 0.25))}
+        >
+          ＋
+        </button>
         {src && <button onClick={() => rotate(angle + 90)}>旋转</button>}
         <button
           disabled={!raw}
@@ -184,7 +211,7 @@ export function Preview({
               {err} <button onClick={() => again(retry + 1)}>重试</button>
             </p>
           ) : raw?.type === "application/pdf" ? (
-            <Pdf blob={raw} />
+            <Pdf key={path} blob={raw} />
           ) : src ? (
             <img
               src={src}
@@ -205,7 +232,7 @@ function html(v: Visit) {
   const esc = (s: string) =>
     s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
   return (
-    '<!doctype html><meta charset="utf-8"><title>就诊详情</title><style>body{max-width:48em;margin:3em auto;font:16px/1.8 sans-serif;white-space:pre-wrap}b{color:#386dab}</style><h1>就诊详情</h1>' +
+    '<!doctype html><meta charset="utf-8"><title>就诊详情</title><style>body{max-width:48em;margin:3em auto;font:16px/1.8 sans-serif;white-space:pre-wrap}b{color:#5641d3}</style><h1>就诊详情</h1>' +
     Object.entries({
       北京时间: beijing(v.date).replace("T", " "),
       地点: v.location,
@@ -285,8 +312,23 @@ export function Export({
     return () => c.abort();
   }, [retry]);
   return (
-    <Modal title={visit ? "导出单次档案" : "打包下载全部数据"} close={close}>
+    <Modal
+      kind="export"
+      title={visit ? "导出单次档案" : "打包下载全部数据"}
+      close={close}
+    >
       <div className="detailsBody">
+        <strong>
+          {visit
+            ? day(visit) + "　" + visit.symptom
+            : snap.data.cases.length + " 条就诊记录"}
+        </strong>
+        <p>
+          {visit
+            ? "本次就诊详情、原始记录及 " + files(visit).length + " 份附件。"
+            : "包含 records.json 与全部关联附件。"}
+        </p>
+        <p className="sub">压缩包未加密，下载后请妥善保管。</p>
         {zip ? (
           <button
             className="primary"

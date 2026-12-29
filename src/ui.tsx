@@ -1,45 +1,34 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import {
-  Activity,
+  Layers,
   X,
-  Check,
+  CircleCheck,
   Minus,
   Leaf,
   CircleAlert,
   TriangleAlert,
-  RefreshCw,
-  ShieldCheck,
-  Syringe,
-  FileText,
-  Repeat2,
-  Folder,
 } from "lucide-react";
 import { type Visit } from "./model";
 export function Logo() {
   return (
     <span className="brand">
-      <Activity aria-hidden="true" size={36} strokeWidth={2.3} />
+      <Layers aria-hidden="true" size={36} strokeWidth={2.3} />
       个人就诊档案
     </span>
   );
 }
-const symbols: Record<string, typeof Check> = {
+const symbols: Record<string, typeof CircleCheck> = {
   暂不评级: Minus,
-  正常: Check,
+  正常: CircleCheck,
   轻微: Leaf,
   中等: CircleAlert,
   严重: TriangleAlert,
-  复查: RefreshCw,
-  延续治疗: Repeat2,
-  体检: ShieldCheck,
-  专项检查: FileText,
-  疫苗接种: Syringe,
 };
 export function Badge({ v }: { v: string }) {
-  const Icon = symbols[v] ?? Folder;
+  const Icon = Object.hasOwn(symbols, v) ? symbols[v] : null;
   return (
-    <span className="badge" data-label={v}>
-      <Icon aria-hidden="true" size={15} />
+    <span className={Icon ? "badge level" : "badge kind"} data-label={v}>
+      {Icon && <Icon aria-hidden="true" size={16} />}
       {v}
     </span>
   );

@@ -108,6 +108,7 @@ export function Editor({
             就诊原因
             <input
               required
+              placeholder="填写症状或本次就诊目的"
               value={v.symptom}
               onChange={(e) => set({ ...v, symptom: e.target.value })}
             />
@@ -118,6 +119,7 @@ export function Editor({
                 {k === "location" ? "就诊地点" : "科室（选填）"}
                 <input
                   list={k}
+                  placeholder="输入或选择"
                   value={v[k]}
                   onChange={(e) => set({ ...v, [k]: e.target.value })}
                 />
@@ -135,7 +137,7 @@ export function Editor({
             就诊类型
             <div className="radios" role="radiogroup" aria-label="就诊类型">
               {types.map((x) => (
-                <label key={x}>
+                <label data-label={x} key={x}>
                   <input
                     type="radio"
                     name="type"
@@ -167,6 +169,9 @@ export function Editor({
             <label key={k}>
               {k === "remarks" ? "备注" : "病情详述"}
               <textarea
+                placeholder={
+                  k === "remarks" ? "其他补充信息" : "填写本次就诊的详细情况"
+                }
                 rows={2}
                 value={v[k]}
                 onChange={(e) => set({ ...v, [k]: e.target.value })}
@@ -224,7 +229,7 @@ export function Editor({
             取消
           </button>
           <button className="primary" disabled={busy || (!!original && !dirty)}>
-            {busy ? "正在提交…" : "保存记录"}
+            {busy ? "正在提交…" : original ? "保存更改" : "保存记录"}
           </button>
         </footer>
       </form>

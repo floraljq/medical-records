@@ -1,8 +1,11 @@
 import { useEffect, useState, useMemo, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  ChartNoAxesColumnIncreasing,
-  Folder,
+  ChartPie,
+  Inbox,
+  Paperclip,
+  Settings2,
+  Lock,
   Plus,
   Ellipsis,
   Eye,
@@ -14,6 +17,7 @@ import {
   LogOut,
 } from "lucide-react";
 import {
+  types,
   beijing,
   display,
   explain,
@@ -35,11 +39,46 @@ function Login({ connect }: { connect: (s: Session) => void }) {
   const [busy, wait] = useState(false),
     [visible, toggle] = useState(false),
     [err, fail] = useState("");
+  const address = useRef<HTMLInputElement>(null),
+    token = useRef<HTMLInputElement>(null);
   const pending = useRef<Repo | null>(null);
   useEffect(() => () => pending.current?.close(), []);
   return (
     <main className="login">
-      <div className="waves" />
+      <div className="art">
+        <Logo />
+        <svg viewBox="0 0 560 660" aria-hidden="true">
+          {Array.from({ length: 22 }, (_, j) => (
+            <path
+              key={j}
+              d={`M-80 ${430 + 10 * j} C175 ${90 + j * 12} 316 ${840 - j * 9} 650 ${140 + j * 15}`}
+              stroke="#ccc6fc"
+              fill="none"
+            />
+          ))}
+          <g transform="translate(275 327) rotate(-13)">
+            {["#cec8ff", "#a197fa", "#6954df"].map((fill, j) => (
+              <path
+                key={fill}
+                fill={fill}
+                transform={`translate(0 ${(2 - j) * 46})`}
+                d="M-168 -87 L-112 -131 L-35 -131 L-16 -106 H166 V56 Q166 76 146 76 H-148 Q-168 76 -168 56Z"
+              />
+            ))}
+            <path
+              d="M-168 -70H166V60Q166 76 146 76H-148Q-168 76 -168 56Z"
+              fill="#5641d3"
+            />
+            <path
+              d="M-67 0 H-23 L-9 -32 L8 35 L23 0 H67"
+              stroke="white"
+              strokeWidth="7"
+              fill="none"
+              strokeLinejoin="round"
+            />
+          </g>
+        </svg>
+      </div>
       <form
         autoComplete="off"
         onSubmit={async (e) => {
@@ -49,10 +88,7 @@ function Login({ connect }: { connect: (s: Session) => void }) {
           wait(true);
           fail("");
           try {
-            const repo = new Repo(
-              form.querySelectorAll("input")[0].value,
-              form.querySelectorAll("input")[1].value,
-            );
+            const repo = new Repo(address.current!.value, token.current!.value);
             pending.current = repo;
             const snap = await repo.open();
             pending.current = null;
@@ -66,11 +102,14 @@ function Login({ connect }: { connect: (s: Session) => void }) {
         }}
       >
         <Logo />
+        <h1>连接个人档案</h1>
+        <p>使用 Gitee 私有仓库中的就诊记录</p>
         <label>
           Gitee 仓库地址
           <span className="secret">
             <Link2 aria-hidden="true" />
             <input
+              ref={address}
               placeholder="请输入完整的仓库 URL"
               autoComplete="off"
               type="url"
@@ -86,6 +125,7 @@ function Login({ connect }: { connect: (s: Session) => void }) {
           <span className="secret">
             <KeyRound aria-hidden="true" />
             <input
+              ref={token}
               placeholder="请输入访问令牌"
               autoComplete="new-password"
               type={visible ? "text" : "password"}
@@ -111,7 +151,10 @@ function Login({ connect }: { connect: (s: Session) => void }) {
         <button className="primary" disabled={busy}>
           {busy ? "正在连接…" : "连接仓库"}
         </button>
-        <small>连接信息仅在当前页面使用。</small>
+        <small>
+          <Lock size={16} />
+          仓库地址和令牌仅在当前页面使用。
+        </small>
       </form>
     </main>
   );
@@ -119,7 +162,8 @@ function Login({ connect }: { connect: (s: Session) => void }) {
 function App({ session, exit }: { session: Session; exit: () => void }) {
   const { repo } = session;
   const [snap, update] = useState(session.snap),
-    [archive, page] = useState(location.hash === "#archive"),
+    [routeName, page] = useState(location.hash),
+    [category, chooseType] = useState(""),
     [menu, open] = useState(false),
     [busy, wait] = useState(false),
     [notice, tell] = useState(""),
@@ -131,6 +175,8 @@ function App({ session, exit }: { session: Session; exit: () => void }) {
     [output, zip] = useState<{ visit?: Visit }>(),
     [remove, del] = useState<Visit>(),
     [reset, key] = useState(0);
+  const archive = routeName !== "#overview",
+    attachments = routeName === "#files";
   const all = useMemo(
     () =>
       snap.data.cases
@@ -138,8 +184,7 @@ function App({ session, exit }: { session: Session; exit: () => void }) {
         .sort((a, b) => Date.parse(b.date) - Date.parse(a.date)),
     [snap],
   );
-  const scroll = useRef(0),
-    jump = useRef(0);
+  const jump = useRef(0);
   useEffect(() => {
     if (!notice) return;
     const clear = (e?: Event) => {
@@ -159,38 +204,30 @@ function App({ session, exit }: { session: Session; exit: () => void }) {
   }, [notice]);
   useEffect(() => {
     const route = () => {
-      const next = location.hash === "#archive";
-      page(next);
+      page(location.hash);
       open(false);
-      if (!next) {
-        select("");
+      if (location.hash !== "#archive") {
         filter("");
-        requestAnimationFrame(() => window.scrollTo(0, scroll.current));
+        select("");
+        chooseType("");
       }
     };
-    const outside = (e: Event) => {
-      if (!(e.target as Element)?.closest(".menu")) open(false);
-    };
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") open(false);
-    };
     window.addEventListener("hashchange", route);
-    document.addEventListener("click", outside);
-    document.addEventListener("keydown", esc);
+
     return () => {
       window.removeEventListener("hashchange", route);
-      document.removeEventListener("click", outside);
-      document.removeEventListener("keydown", esc);
+
       repo.close();
       window.dispatchEvent(new Event("clearDownloads"));
     };
   }, []);
   const go = (p = "", id = "") => {
-    if (!archive) scroll.current = window.scrollY;
+    chooseType("");
+    key((n) => n + 1);
     filter(p);
     select(id);
+    page("#archive");
     location.hash = "archive";
-    window.scrollTo(0, 0);
   };
   function add() {
     if (busy) return;
@@ -218,8 +255,7 @@ function App({ session, exit }: { session: Session; exit: () => void }) {
       if (archive) {
         select(c.remove ? "" : c.draft.id);
         if (!c.original) {
-          filter("");
-          key((n) => n + 1);
+          go("", c.draft.id);
         }
       }
       const yr = +day(c.draft).slice(0, 4),
@@ -236,124 +272,157 @@ function App({ session, exit }: { session: Session; exit: () => void }) {
       wait(false);
     }
   }
-  const nav = (
-    <nav className="mainNav">
-      <button
-        aria-pressed={!archive}
-        onClick={() => (location.hash = "overview")}
-      >
-        <ChartNoAxesColumnIncreasing />
-        数据概览
-      </button>
-      <button
-        aria-pressed={archive}
-        onClick={() => {
-          if (!archive) go();
-        }}
-      >
-        <Folder />
-        就诊档案
-      </button>
-    </nav>
-  );
+  const navigate = (target: string) => {
+    if (target === "#archive") {
+      go();
+      return;
+    }
+    select("");
+    filter("");
+    chooseType("");
+    page(target);
+    location.hash = target;
+  };
   return (
-    <>
-      <header>
+    <div className="app">
+      <header className="sidebar">
         <Logo />
-        {nav}
-        <span className="grow" />
-        <button
-          className={"primary " + (archive ? "archiveAdd" : "desktop")}
-          aria-label="新增就诊"
-          disabled={busy || snap.legacy}
-          onClick={add}
-        >
-          <Plus />
-          <span>新增就诊</span>
-        </button>
-        <div className="menu">
+        <nav className="mainNav">
           <button
-            aria-label="更多"
-            aria-expanded={menu}
-            onClick={() => open(!menu)}
+            aria-pressed={archive && !attachments}
+            onClick={() => navigate("#archive")}
           >
-            <Ellipsis />
+            <Inbox />
+            全部记录<small>{all.length}</small>
           </button>
-          {menu && (
-            <div className="popup" onClick={() => open(false)}>
-              <small>
-                最近更新　{beijing(snap.data.lastUpdateTime).replace("T", " ")}
-              </small>
-              <button
-                disabled={busy}
-                onClick={async () => {
-                  wait(true);
-                  try {
-                    update(await repo.read());
-                    tell("数据已刷新。");
-                  } catch (e) {
-                    tell("未刷新，仍显示之前的内容。" + explain(e));
-                  } finally {
-                    wait(false);
-                  }
-                }}
-              >
-                <RefreshCw />
-                刷新数据
-              </button>
-              <button disabled={busy} onClick={() => zip({})}>
-                <Download />
-                打包下载全部数据
-              </button>
-              <button disabled={busy} onClick={exit}>
-                <LogOut />
-                退出登录
-              </button>
-            </div>
-          )}
+          <button aria-pressed={attachments} onClick={() => navigate("#files")}>
+            <Paperclip />
+            附件浏览
+          </button>
+          <button aria-pressed={!archive} onClick={() => navigate("#overview")}>
+            <ChartPie />
+            数据分析
+          </button>
+          <button
+            className="primary"
+            disabled={busy || snap.legacy}
+            onClick={add}
+          >
+            <Plus />
+            新增就诊
+          </button>
+        </nav>
+        <div className="categories">
+          <small>按就诊类型</small>
+          {types.map((type) => (
+            <button
+              key={type}
+              data-label={type}
+              aria-pressed={category === type}
+              onClick={() => {
+                if (!archive) go();
+                select("");
+                chooseType(type === category ? "" : type);
+              }}
+            >
+              <i />
+              {type}
+              <small>{all.filter((v) => v.visitType === type).length}</small>
+            </button>
+          ))}
         </div>
-      </header>
-      {snap.legacy && (
-        <div className="banner">
-          旧版数据只读，未推断科室和就诊类型。请先迁移 records.json。
-        </div>
-      )}
-      {busy && !editor && !remove && <div className="banner">正在同步…</div>}
-      {notice && (
         <button
-          role="status"
-          className="notice"
-          onClick={() => {
-            if (jump.current) {
-              setEnd(jump.current);
-              jump.current = 0;
-            }
-            tell("");
-          }}
+          className="manage"
+          aria-label="数据管理"
+          onClick={() => open(true)}
         >
-          {notice}　{jump.current ? "查看年份" : "×"}
+          <Settings2 />
+          <Ellipsis /> <span>数据管理</span>
         </button>
-      )}
-      {archive ? (
-        <>
-          <Archive
-            key={reset}
-            all={all}
-            period={period}
-            selected={selected}
-            select={select}
-            ops={{
-              readonly: busy || snap.legacy,
-              edit: (v) => edit({ original: v }),
-              del: (v) => del(v),
-              preview: (paths, index) => view({ paths, index }),
-              zip: (visit) => zip({ visit }),
+      </header>
+      {menu && (
+        <Modal title="数据管理" kind="settings" close={() => open(false)}>
+          <div
+            className="detailsBody"
+            onClick={(e) => {
+              if ((e.target as Element).closest("button")) open(false);
             }}
-          />
-        </>
-      ) : (
-        <Dashboard {...{ all, go, add, end, setEnd }} />
+          >
+            <small>
+              最近更新　{beijing(snap.data.lastUpdateTime).replace("T", " ")}
+            </small>
+            <button
+              disabled={busy}
+              onClick={async () => {
+                wait(true);
+                try {
+                  update(await repo.read());
+                  tell("数据已刷新。");
+                } catch (e) {
+                  tell("未刷新，仍显示之前的内容。" + explain(e));
+                } finally {
+                  wait(false);
+                }
+              }}
+            >
+              <RefreshCw />
+              刷新数据
+            </button>
+            <button disabled={busy} onClick={() => zip({})}>
+              <Download />
+              打包下载全部数据
+            </button>
+            <button disabled={busy} onClick={exit}>
+              <LogOut />
+              退出登录
+            </button>
+          </div>
+        </Modal>
       )}
+      <div className="workspace">
+        {snap.legacy && (
+          <div className="banner">
+            旧版数据只读，未推断科室和就诊类型。请先迁移 records.json。
+          </div>
+        )}
+        {busy && !editor && !remove && <div className="banner">正在同步…</div>}
+        {notice && (
+          <button
+            role="status"
+            className="notice"
+            onClick={() => {
+              if (jump.current) {
+                setEnd(jump.current);
+                jump.current = 0;
+              }
+              tell("");
+            }}
+          >
+            {notice}　{jump.current ? "查看年份" : "×"}
+          </button>
+        )}
+        {archive ? (
+          <>
+            <Archive
+              key={reset}
+              {...{ attachments, category, chooseType }}
+              all={all}
+              period={period}
+              selected={selected}
+              select={select}
+              ops={{
+                readonly: busy || snap.legacy,
+                edit: (v) => edit({ original: v }),
+                del: (v) => del(v),
+                preview: (paths, index) => view({ paths, index }),
+                zip: (visit) => zip({ visit }),
+              }}
+            />
+          </>
+        ) : (
+          <Dashboard {...{ all, go, add, end, setEnd }} />
+        )}
+      </div>
       {editor && (
         <Editor
           {...editor}
@@ -380,7 +449,11 @@ function App({ session, exit }: { session: Session; exit: () => void }) {
         />
       )}
       {remove && (
-        <Modal title="删除就诊记录？" close={() => !busy && del(undefined)}>
+        <Modal
+          kind="confirm"
+          title="删除就诊记录？"
+          close={() => !busy && del(undefined)}
+        >
           <div className="detailsBody">
             <b>
               {day(remove)}　{remove.symptom}
@@ -411,7 +484,7 @@ function App({ session, exit }: { session: Session; exit: () => void }) {
           </div>
         </Modal>
       )}
-    </>
+    </div>
   );
 }
 function Root() {

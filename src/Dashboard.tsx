@@ -1,54 +1,145 @@
-import { useState, useEffect } from "react";
+import { useMemo, useRef, useState, useEffect } from "react";
 import {
-  CalendarRange,
-  ChartSpline,
-  History,
-  Stethoscope,
-  Coins,
-  Calculator,
-  CalendarDays,
   ChevronLeft,
   ChevronRight,
-  FolderPlus,
-  Plus,
+  Coins,
+  CalendarDays,
+  ChartSpline,
+  ArrowUpRight,
+  Paperclip,
+  Inbox,
 } from "lucide-react";
-import { type Visit, beijing, day, stats, money, years } from "./model";
-import { Badge, Modal } from "./ui";
-const colors = Array.from({ length: 5 }, (_, i) => "var(--heat-" + i + ")");
+import {
+  beijing,
+  day,
+  stats,
+  years,
+  money,
+  files,
+  cents,
+  type Visit,
+} from "./model";
+import { Tags, Modal } from "./ui";
+
 const months = Array.from({ length: 12 }, (_, i) =>
   String(i + 1).padStart(2, "0"),
 );
-function metricValue(value: string) {
-  if (value.startsWith("¥"))
-    return (
-      <>
-        <span>¥</span>
-        {value.slice(1)}
-      </>
-    );
-  const [number, unit] = value.split(" ");
-  return unit ? (
-    <>
-      {number} <span>{unit}</span>
-    </>
-  ) : (
-    number
-  );
+const empty = stats([]);
+type Summary = typeof empty;
+function indexVisits(all: Visit[]) {
+  const groups = new Map<string, Visit[]>();
+  for (const v of all) {
+    const d = day(v);
+    for (const k of [d.slice(0, 4), d.slice(0, 7)]) {
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k)!.push(v);
+    }
+  }
+  const aggregates = new Map([...groups].map(([k, v]) => [k, stats(v)]));
+  return {
+    get: (key: string) => aggregates.get(key) ?? empty,
+    groups,
+    total: stats(all),
+  };
 }
-function tip(k: string, v: Visit[]) {
-  const a = stats(v);
+const label = (period: string, s: Summary) =>
+  period +
+  " · " +
+  s.n +
+  " 次 / " +
+  s.days +
+  " 天 · " +
+  money(s.total) +
+  " · 均次 " +
+  s.mean +
+  " · 最高 " +
+  s.max;
+const compact = (n: number) =>
+  n.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+function Trend({
+  ys,
+  get,
+  cost,
+  year,
+  onPick,
+}: {
+  ys: number[];
+  get: (y: string) => Summary;
+  cost: boolean;
+  year: number;
+  onPick: (y: number) => void;
+}) {
+  const values = ys.map((y) => {
+    const a = get(String(y));
+    return cost ? a.total / 100 : a.n;
+  });
+  const raw = Math.max(...values, 1) / 4,
+    power = 10 ** Math.floor(Math.log10(raw)),
+    step = Math.max(cost ? 0.01 : 1, Math.ceil(raw / power) * power);
+  const dots = values.map((n, j) => ({
+    x: ys.length === 1 ? 50 : (100 * j) / (ys.length - 1),
+    y: 100 - (25 * n) / step,
+  }));
+  const path = dots
+    .map(({ x, y }, j) => (j ? "L" : "M") + x + " " + y)
+    .join(" ");
   return (
-    k +
-    " · " +
-    a.n +
-    " 次 / " +
-    a.days +
-    " 天 · " +
-    money(a.total) +
-    " · 均次 " +
-    a.mean +
-    " · 最高 " +
-    a.max
+    <div className="trend">
+      <small>{cost ? "报销前费用（元）" : "就诊次数（次）"}</small>
+      <div className="plot">
+        {[0, 1, 2, 3, 4].map((j) => (
+          <div className="gridline" style={{ bottom: 25 * j + "%" }} key={j}>
+            <span>
+              {step >= 1000
+                ? compact((step * j) / 1000) + "k"
+                : compact(step * j)}
+            </span>
+          </div>
+        ))}
+        <svg
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+              <stop stopColor="#6953ec" stopOpacity=".24" />
+              <stop offset="1" stopColor="#6953ec" stopOpacity=".015" />
+            </linearGradient>
+          </defs>
+          {dots.length > 1 && (
+            <>
+              <path d={path + " V100 H0 Z"} fill="url(#fade)" />
+              <path
+                d={path}
+                stroke="currentColor"
+                strokeWidth="2.5"
+                vectorEffect="non-scaling-stroke"
+                fill="none"
+              />
+            </>
+          )}
+        </svg>
+        {ys.map((y, j) => (
+          <button
+            key={y}
+            style={{
+              left: dots[j].x + "%",
+              width: 100 / Math.max(1, ys.length - 1) + "%",
+            }}
+            title={label(String(y), get(String(y)))}
+            aria-label={label(String(y), get(String(y)))}
+            aria-pressed={y === year}
+            onClick={() => onPick(y)}
+          >
+            <i style={{ top: dots[j].y + "%" }}>
+              <span>{compact(values[j])}</span>
+            </i>
+            <b>{y}</b>
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 export function Dashboard({
@@ -62,377 +153,364 @@ export function Dashboard({
   go: (period: string, id?: string) => void;
   add: () => void;
   end: number;
-  setEnd: (n: number) => void;
+  setEnd: (end: number) => void;
 }) {
   const [today, date] = useState(beijing().slice(0, 10)),
-    [cost, mode] = useState(false),
-    [half, setHalf] = useState(+today.slice(5, 7) > 6 ? 1 : 0),
-    [panel, show] = useState(""),
-    [hover, focus] = useState("");
+    [cost, mode] = useState(true),
+    [heat, toggle] = useState(false),
+    [summary, show] = useState(false);
   useEffect(() => {
     const tick = () => date(beijing().slice(0, 10)),
-      timer = setInterval(tick, 15000);
+      timer = setInterval(tick, 30000);
     window.addEventListener("pageshow", tick);
     return () => {
       clearInterval(timer);
       window.removeEventListener("pageshow", tick);
     };
   }, []);
+  const { get, groups, total: a } = useMemo(() => indexVisits(all), [all]);
   const current = +today.slice(0, 4),
-    first = Math.min(
-      current,
-      +day(all.at(-1) || ({ date: today } as Visit)).slice(0, 4),
-    );
-  const ys = years(first, current, end || current),
+    first = all.length ? +day(all[all.length - 1]).slice(0, 4) : current,
+    ys = years(first, current, end || current),
     last = ys.at(-1)!;
-  const by = (k: string) => all.filter((v) => day(v).startsWith(k));
-  const a = stats(all),
-    latest = all.length ? day(all[0]) : "",
+  const [chosen, pick] = useState(0),
+    [month, choose] = useState(""),
+    [half, setHalf] = useState(+today.slice(5, 7) > 6 ? 1 : 0);
+  const year = ys.includes(chosen) ? chosen : last,
+    annual = get(String(year));
+  const period = month ? year + "-" + month : chosen ? String(year) : "";
+  const selected = get(period),
+    data = period ? groups.get(period) || [] : all.slice(0, 5);
+  const results = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (month && matchMedia("(max-width:850px)").matches) {
+      const first = results.current?.firstElementChild;
+      const scroller = results.current?.closest(".dash");
+      if (
+        first &&
+        scroller &&
+        first.getBoundingClientRect().bottom >
+          scroller.getBoundingClientRect().bottom
+      )
+        first.scrollIntoView({ block: "nearest" });
+    }
+  }, [period, month, heat]);
+  const latest = all.length ? day(all[0]) : "",
     gap = (Date.parse(today) - Date.parse(latest)) / 86400000;
-  const values = [
-    a.n + " 次",
-    money(a.total),
-    a.mean,
-    latest ? (gap === 0 ? "今天" : gap + " 天") : "—",
-  ];
-  const hints = [
-    "共 " + a.days + " 个就诊日",
-    "本年 " + money(stats(by(String(current))).total),
-    "最高 " + a.max,
-    latest || "暂无记录",
-  ];
-  const summary = panel === "费用摘要" ? a : stats(by(panel)),
-    annual = ys.map((y) => stats(by(String(y))));
-  const step = Math.max(1, Math.ceil(Math.max(...annual.map((x) => x.n)) / 3));
-  const ceil = Math.max(1, Math.max(...annual.map((x) => x.total)) / 300),
-    power = 10 ** Math.floor(Math.log10(ceil)),
-    unit = Math.ceil(ceil / power) * power;
-  const open = (k: string) => {
-    focus("");
-    if (matchMedia("(pointer:coarse)").matches) show(k);
-    else go(k);
-  };
-  const info = (k: string) => ({
-    title: tip(k, by(k)),
-    "aria-label": tip(k, by(k)),
-    onFocus: () => focus(k),
-    onBlur: () => focus(""),
-    onMouseEnter: () => focus(k),
-    onMouseLeave: () => focus(""),
-    onClick: () => open(k),
-  });
+  function range(to: number) {
+    setEnd(to);
+    pick(0);
+    choose("");
+  }
+  function select(y: number, m = "") {
+    pick(y);
+    choose(m);
+    if (m) setHalf(+m > 6 ? 1 : 0);
+  }
+  const rangePicker = (
+    <div className="range">
+      <button
+        aria-label="前一年"
+        disabled={ys[0] <= first}
+        onClick={() => range(last - 1)}
+      >
+        <ChevronLeft />
+      </button>
+      <label>
+        {ys[0]} – {last}
+        <select
+          aria-label="图表年份范围"
+          value={last}
+          onChange={(e) => range(+e.target.value)}
+        >
+          {Array.from({ length: Math.max(1, current - first - 3) }, (_, j) => (
+            <option key={j} value={current - j}>
+              {Math.max(first, current - j - 4)} – {current - j}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button
+        aria-label="后一年"
+        disabled={last >= current}
+        onClick={() => range(last + 1)}
+      >
+        <ChevronRight />
+      </button>
+    </div>
+  );
   return (
     <main className="dash">
-      <div className="mobile summaryhead">
-        <h2>数据概览</h2>
-        <button className="primary" onClick={add}>
-          <Plus />
-          新增就诊
+      <div className="topline">
+        <h1>数据分析</h1>
+        <button className="secondary" onClick={() => show(true)}>
+          <Coins />
+          费用摘要
         </button>
       </div>
-      <div className="metrics">
-        {[Stethoscope, Coins, Calculator, CalendarDays].map((Icon, i) => (
-          <button
-            className="metric"
-            key={i}
-            onClick={() =>
-              i === 1
-                ? show("费用摘要")
-                : i === 3 && latest
-                  ? go("", all[0].id)
-                  : go("")
-            }
-          >
-            <span>
-              <span className="metricLabel">
-                <Icon aria-hidden="true" />
-                {
-                  [
-                    "累计就诊次数",
-                    "累计医疗费用",
-                    "平均每次费用",
-                    "距上次就诊",
-                  ][i]
-                }
-              </span>
-              <strong className={values[i].length > 9 ? "long" : ""}>
-                {metricValue(values[i])}
-              </strong>
-              <small>{hints[i]}</small>
-            </span>
-          </button>
-        ))}
+      <div className="totals">
+        <b>全部历史</b>
+        <button onClick={() => go("")}>
+          {a.n} 次就诊 <small>· {a.days} 天</small>
+        </button>
+        <button className="sum" onClick={() => show(true)}>
+          <span>累计</span>
+          {money(a.total)}
+          <ArrowUpRight />
+        </button>
+        <span>均次 {a.mean}</span>
+        <button
+          disabled={!latest}
+          onClick={() => go("", all[0].id)}
+          title={latest}
+        >
+          {latest
+            ? gap === 0
+              ? "今天已就诊"
+              : "距上次 " + gap + " 天"
+            : "暂无记录"}
+        </button>
       </div>
-      <section className="card heat">
-        <div className="sectionHead">
-          <h2>
-            <CalendarRange />
-            就诊分布
-          </h2>
-          <span className="switch">
-            {["就诊次数", "医疗费用"].map((l, i) => (
+      <div className="chartControls">
+        <div className="modes">
+          {["医疗费用", "就诊次数"].map((name, j) => (
+            <button
+              key={name}
+              aria-pressed={cost === !j}
+              onClick={() => mode(!j)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+        {rangePicker}
+        <button className="secondary" onClick={() => toggle(!heat)}>
+          {heat ? (
+            <>
+              <ChartSpline />
+              返回年度趋势
+            </>
+          ) : (
+            <>
+              <CalendarDays />
+              五年热力图
+            </>
+          )}
+        </button>
+      </div>
+      {heat ? (
+        <section className="heat">
+          <div className="halves">
+            {["上半年", "下半年"].map((v, j) => (
               <button
-                key={l}
-                aria-pressed={+cost === i}
-                onClick={() => mode(!!i)}
+                key={v}
+                aria-pressed={j === half}
+                onClick={() => {
+                  setHalf(j);
+                  if (month && Number(+month > 6) !== j) choose("");
+                }}
               >
-                {l}
+                {v}
               </button>
             ))}
-          </span>
-          <span className="years">
-            <button
-              aria-label="前一年"
-              disabled={ys[0] <= first}
-              onClick={() => setEnd(last - 1)}
-            >
-              <ChevronLeft />
-            </button>
-            <label>
-              {ys[0]} – {last} 年
-              <select
-                aria-label="图表年份范围"
-                value={last}
-                onChange={(e) => setEnd(+e.target.value)}
-              >
-                {Array.from(
-                  { length: Math.max(1, current - first - 3) },
-                  (_, i) => (
-                    <option key={i} value={current - i}>
-                      {Math.max(first, current - i - 4)} – {current - i} 年
-                    </option>
-                  ),
-                )}
-              </select>
-            </label>
-            <button
-              aria-label="后一年"
-              disabled={last >= current}
-              onClick={() => setEnd(last + 1)}
-            >
-              <ChevronRight />
-            </button>
-          </span>
-        </div>
-        <div className="halves" role="group" aria-label="月份范围">
-          {["1–6 月", "7–12 月"].map((label, i) => (
-            <button
-              key={i}
-              aria-pressed={half === i}
-              onClick={() => setHalf(i)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="matrix" data-half={half}>
-          <span />
-          {months.map((m) => (
-            <span key={m} data-period={+m > 6 ? 1 : 0}>
-              {+m}
-              <span className="monthUnit">月</span>
-            </span>
-          ))}
-          {ys.map((y) => (
-            <div className="matrixrow" key={y}>
-              <b>{y}</b>
-              {months.map((m) => {
-                const k = y + "-" + m,
-                  { n, total } = stats(by(k)),
-                  future = k > today.slice(0, 7);
-                const idx = !cost
-                  ? Math.min(3, n)
-                  : !n || !total
-                    ? 0
-                    : total <= 10000
-                      ? 1
-                      : total <= 50000
-                        ? 2
-                        : total <= 100000
-                          ? 3
-                          : 4;
-                const amount = String(total / 100);
-                return future ? (
-                  <button
-                    key={k}
-                    data-period={+m > 6 ? 1 : 0}
-                    disabled
-                    className="future"
-                    aria-label={k + " 尚未到来"}
-                  />
-                ) : (
-                  <button
-                    key={k}
-                    data-period={+m > 6 ? 1 : 0}
-                    {...info(k)}
-                    className={idx === 4 ? "deep" : ""}
-                    style={{ backgroundColor: colors[idx] }}
-                  >
-                    {!n ? null : !cost ? (
-                      n
-                    ) : !total ? (
-                      "○"
-                    ) : (
-                      <span
-                        className={
-                          amount.length <= 4
-                            ? "cellAmount shortAmount"
-                            : amount.length <= 6
-                              ? "cellAmount"
-                              : "cellAmount wideAmount"
-                        }
-                      >
-                        {amount}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-        <div className="legend">
-          {(cost
-            ? ["无记录", "≤100", "≤500", "≤1,000", ">1,000 元"]
-            : ["0 次", "1 次", "2 次", "≥3 次"]
-          ).map((l, i) => (
-            <span key={l}>
-              <i style={{ background: colors[i] }} />
-              {l}
-            </span>
-          ))}
-          {cost && <span>○ 零元</span>}
-          {last !== current && (
-            <button onClick={() => setEnd(0)}>回到最近</button>
-          )}
-        </div>
-      </section>
-      <div className="lower">
-        <section className="card trend">
-          <div className="sectionHead">
-            <h2>
-              <ChartSpline />
-              年度就诊趋势
-            </h2>
-            <small>
-              <i />
-              费用（元） <em />
-              次数（次）
-            </small>
           </div>
-          <div className="chart">
-            {[0, 1, 2, 3].map((i) => (
-              <div
-                className="gridline"
-                key={i}
-                style={{ bottom: (i * 100) / 3 + "%" }}
-              >
-                <span>{unit * i}</span>
-                <span>{step * i}</span>
+          <div className="matrix" data-half={half}>
+            <span />
+            {months.map((m) => (
+              <span key={m} data-period={+m > 6 ? 1 : 0}>
+                {+m}月
+              </span>
+            ))}
+            {ys.map((y) => (
+              <div className="matrixrow" key={y}>
+                <b>{y}</b>
+                {months.map((m, j) => {
+                  const k = y + "-" + m,
+                    v = get(k),
+                    future = k > today.slice(0, 7),
+                    idx = !cost
+                      ? Math.min(3, v.n)
+                      : !v.total
+                        ? 0
+                        : v.total <= 10000
+                          ? 1
+                          : v.total <= 50000
+                            ? 2
+                            : v.total <= 100000
+                              ? 3
+                              : 4;
+                  return (
+                    <button
+                      key={m}
+                      data-period={j < 6 ? 0 : 1}
+                      data-index={idx}
+                      className={
+                        future
+                          ? "future"
+                          : cost && v.n && !v.total
+                            ? "zero"
+                            : ""
+                      }
+                      disabled={future}
+                      aria-label={future ? k + " 尚未到来" : label(k, v)}
+                      aria-pressed={k === period}
+                      onClick={() => select(y, m)}
+                    >
+                      {!future && (
+                        <span className="tip" aria-hidden="true">
+                          {y} 年 {+m} 月 ·{" "}
+                          {cost
+                            ? v.n
+                              ? money(v.total)
+                              : "无记录"
+                            : v.n + " 次"}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
             ))}
-            <svg viewBox="0 0 100 100" preserveAspectRatio="none">
-              <polyline
-                points={annual
-                  .map((v, i) =>
-                    [
-                      ((i + 0.5) * 100) / ys.length,
-                      100 - (v.n * 100) / (3 * step),
-                    ].join(","),
-                  )
-                  .join(" ")}
-                fill="none"
-                stroke="var(--trend-line)"
-                strokeWidth="3"
-                vectorEffect="non-scaling-stroke"
-              />
-            </svg>
-            {annual.map((a, i) => (
-              <button key={i} {...info(String(ys[i]))}>
-                <i style={{ height: a.total / (3 * unit) + "%" }} />
-                <b style={{ bottom: (a.n * 100) / (3 * step) + "%" }} />
-                <span>{ys[i]}</span>
-              </button>
+          </div>
+          <div className="legend">
+            {(cost
+              ? ["无记录", "≤100", "≤500", "≤1,000", ">1,000 元"]
+              : ["0 次", "1 次", "2 次", "≥3 次"]
+            ).map((v, j) => (
+              <span key={v}>
+                <i data-index={j} />
+                {v}
+              </span>
             ))}
+            {cost && <span>○ 零元</span>}
+            {last !== current && (
+              <button onClick={() => range(0)}>回到最近</button>
+            )}
           </div>
-          <small>
-            {hover
-              ? tip(hover, by(hover))
-              : "本年截至 " + today + " · 指标卡及最近就诊按全部历史统计"}
-          </small>
         </section>
-        <section className="card recent">
-          <div className="sectionHead">
-            <h2>
-              <History />
-              最近就诊
-            </h2>
-            <button onClick={() => go("")}>
-              查看全部
-              <ChevronRight size={18} />
-            </button>
+      ) : (
+        <section className="charts">
+          <Trend {...{ ys, get, cost, year }} onPick={(y) => select(y)} />
+          <div className="months">
+            <div>
+              <button onClick={() => select(year)}>{year} 年</button>
+              <b>
+                {annual.n} 次 · {money(annual.total)}
+              </b>
+            </div>
+            {months.map((m) => {
+              const k = year + "-" + m,
+                v = get(k),
+                future = k > today.slice(0, 7);
+              return (
+                <button
+                  key={k}
+                  title={label(k, v)}
+                  aria-label={future ? k + " 尚未到来" : label(k, v)}
+                  disabled={future}
+                  className={v.n ? "occupied" : ""}
+                  aria-pressed={period === k}
+                  onClick={() => select(year, m)}
+                >
+                  <span>{+m}月</span>
+                  <strong>
+                    {!v.n ? "" : cost ? compact(v.total / 100) : v.n}
+                  </strong>
+                </button>
+              );
+            })}
           </div>
-          <div className="recentrow titles">
-            <span>就诊日期</span>
-            <span>科室</span>
-            <span>就诊原因</span>
-            <span>类型</span>
-            <span>费用（元）</span>
-          </div>
-          {all.slice(0, 5).map((v) => (
+        </section>
+      )}
+      <section className="matches">
+        <div className="matchHead" aria-live="polite">
+          <h2>
+            {period
+              ? year + " 年" + (month ? " " + Number(month) + " 月" : "")
+              : "最近就诊"}
+          </h2>
+          {period && (
+            <small>
+              {selected.n} 次 · {selected.days} 天 · {money(selected.total)}
+            </small>
+          )}
+          <button onClick={() => go(period)}>
+            {month ? "查看当月记录" : period ? "查看全年记录" : "查看全部"}
+            <ChevronRight />
+          </button>
+        </div>
+        <div className="matchRows" ref={results} key={period}>
+          {data.map((v) => (
             <button
               className="recentrow"
               key={v.id}
               onClick={() => go("", v.id)}
             >
+              <time>
+                <b>{day(v)}</b>
+                <span>{beijing(v.date).slice(11, 16)}</span>
+              </time>
               <span>
-                <FolderPlus className="mobile" size={17} />
-                {day(v)}
+                <b>{v.symptom}</b>
+                <small>
+                  {[v.location, v.department].filter(Boolean).join(" / ")}
+                </small>
               </span>
-              <span>{v.department || "—"}</span>
-              <span>{v.symptom}</span>
-              <Badge v={v.visitType} />
-              <b>{money(Math.round(v.amount * 100))}</b>
+              <Tags v={v} />
+              <small>
+                <Paperclip />
+                {files(v).length} 份附件
+              </small>
+              <strong>{money(cents(v))}</strong>
+              <ChevronRight />
             </button>
           ))}
-          {!a.n && <button onClick={add}>暂无记录，新增第一次就诊</button>}
-        </section>
-      </div>
-      {panel && (
-        <Modal title={panel} close={() => show("")}>
+          {!data.length && (
+            <p className="empty">
+              暂无就诊记录 <button onClick={add}>新增就诊</button>
+            </p>
+          )}
+        </div>
+        {period && (
+          <div className="scope">
+            <button onClick={() => select(0)}>最近就诊</button>
+            {month && (
+              <button onClick={() => select(year)}>
+                查看全年 {annual.n} 条记录 →
+              </button>
+            )}
+            <button onClick={() => show(true)}>统计详情</button>
+          </div>
+        )}
+      </section>
+      {summary && (
+        <Modal title="费用摘要" close={() => show(false)}>
           <div className="detailsBody breakdown">
-            <small>
-              {panel === "费用摘要"
-                ? "全部历史"
-                : summary.n + " 次就诊 · " + summary.days + " 个就诊日"}{" "}
-              · 报销前费用
-            </small>
-            <strong>{money(summary.total)}</strong>
+            <small>全部历史 · 报销前费用</small>
+            <strong>{money(a.total)}</strong>
             <dl>
-              {(panel === "费用摘要"
-                ? [
-                    ["单次中位数", a.median],
-                    ["最高单次", a.max],
-                    ["零费用", a.zero + " 次"],
-                    ["最高 " + Math.min(5, a.n) + " 笔占比", a.share],
-                  ]
-                : [
-                    ["平均每次费用", summary.mean],
-                    ["最高单次", summary.max],
-                  ]
-              ).map(([label, value]) => (
-                <div key={label}>
-                  <dt>{label}</dt>
+              {[
+                ["本年费用", money(get(String(current)).total)],
+                ["单次中位数", a.median],
+                ["最高单次", a.max],
+                ["零费用", a.zero + " 次"],
+                ["最高 " + Math.min(5, a.n) + " 笔占比", a.share],
+              ].map(([key, value]) => (
+                <div key={key}>
+                  <dt>{key}</dt>
                   <dd>{value}</dd>
                 </div>
               ))}
             </dl>
-            <button
-              className="primary"
-              onClick={() => go(panel === "费用摘要" ? "" : panel)}
-            >
-              {panel === "费用摘要" ? "查看就诊档案" : "查看就诊记录"}
-              <ChevronRight />
+            {period && (
+              <p>
+                {period}　{selected.n} 次 / {selected.days} 天　均次{" "}
+                {selected.mean}　最高 {selected.max}
+              </p>
+            )}
+            <button className="primary" onClick={() => go("")}>
+              <Inbox />
+              查看全部记录
             </button>
           </div>
         </Modal>
