@@ -19,7 +19,6 @@ import {
 import {
   types,
   beijing,
-  display,
   explain,
   day,
   files,
@@ -28,8 +27,9 @@ import {
   type Change,
 } from "./model";
 import { Repo } from "./repo";
-import { Dashboard } from "./Dashboard";
-import { Archive } from "./Archive";
+import { Dashboard, dashboardView } from "./Dashboard";
+import type { Operations } from "./VisitDetails";
+import { Archive, archiveView } from "./Archive";
 import { Editor } from "./Editor";
 import { Export, Preview } from "./Media";
 import { Logo, Modal } from "./ui";
@@ -163,25 +163,29 @@ function App({ session, exit }: { session: Session; exit: () => void }) {
   const { repo } = session;
   const [snap, update] = useState(session.snap),
     [routeName, page] = useState(location.hash),
-    [category, chooseType] = useState(""),
+    [records, setRecords] = useState(() => archiveView()),
+    [fileView, setFileView] = useState(() => archiveView()),
+    [analysis, setAnalysis] = useState(dashboardView),
     [menu, open] = useState(false),
     [busy, wait] = useState(false),
     [notice, tell] = useState(""),
     [end, setEnd] = useState(0);
-  const [period, filter] = useState(""),
-    [selected, select] = useState(""),
+  const [selected, select] = useState(""),
     [editor, edit] = useState<{ original?: Visit }>(),
-    [preview, view] = useState<{ paths: string[]; index: number }>(),
+    [preview, setPreview] = useState<{ paths: string[]; index: number }>(),
     [output, zip] = useState<{ visit?: Visit }>(),
     [remove, del] = useState<Visit>(),
     [reset, key] = useState(0);
   const archive = routeName !== "#overview",
     attachments = routeName === "#files";
+  const view = attachments ? fileView : records,
+    change = attachments ? setFileView : setRecords;
+  const category = archive ? view.category : "";
   const all = useMemo(
     () =>
-      snap.data.cases
-        .map(display)
-        .sort((a, b) => Date.parse(b.date) - Date.parse(a.date)),
+      [...snap.data.cases].sort(
+        (a, b) => Date.parse(b.date) - Date.parse(a.date),
+      ),
     [snap],
   );
   const jump = useRef(0);
@@ -206,11 +210,7 @@ function App({ session, exit }: { session: Session; exit: () => void }) {
     const route = () => {
       page(location.hash);
       open(false);
-      if (location.hash !== "#archive") {
-        filter("");
-        select("");
-        chooseType("");
-      }
+      if (location.hash !== "#archive") select("");
     };
     window.addEventListener("hashchange", route);
 
@@ -222,17 +222,15 @@ function App({ session, exit }: { session: Session; exit: () => void }) {
     };
   }, []);
   const go = (p = "", id = "") => {
-    chooseType("");
+    setRecords(archiveView(p));
     key((n) => n + 1);
-    filter(p);
     select(id);
     page("#archive");
     location.hash = "archive";
   };
   function add() {
     if (busy) return;
-    if (snap.legacy) tell("请先迁移旧版 records.json");
-    else edit({});
+    edit({});
   }
   async function save(c: Change) {
     wait(true);
@@ -272,14 +270,15 @@ function App({ session, exit }: { session: Session; exit: () => void }) {
       wait(false);
     }
   }
+  const ops: Operations = {
+    busy,
+    edit: (v) => edit({ original: v }),
+    del: (v) => del(v),
+    preview: (paths, index) => setPreview({ paths, index }),
+    zip: (visit) => zip({ visit }),
+  };
   const navigate = (target: string) => {
-    if (target === "#archive") {
-      go();
-      return;
-    }
     select("");
-    filter("");
-    chooseType("");
     page(target);
     location.hash = target;
   };
@@ -303,11 +302,7 @@ function App({ session, exit }: { session: Session; exit: () => void }) {
             <ChartPie />
             数据分析
           </button>
-          <button
-            className="primary"
-            disabled={busy || snap.legacy}
-            onClick={add}
-          >
+          <button className="primary" disabled={busy} onClick={add}>
             <Plus />
             新增就诊
           </button>
@@ -322,7 +317,12 @@ function App({ session, exit }: { session: Session; exit: () => void }) {
               onClick={() => {
                 if (!archive) go();
                 select("");
-                chooseType(type === category ? "" : type);
+                change({
+                  ...(!archive ? archiveView() : view),
+                  category: type === category ? "" : type,
+                  collapsed: [],
+                  scroll: { top: 0 },
+                });
               }}
             >
               <i />
@@ -380,11 +380,6 @@ function App({ session, exit }: { session: Session; exit: () => void }) {
         </Modal>
       )}
       <div className="workspace">
-        {snap.legacy && (
-          <div className="banner">
-            旧版数据只读，未推断科室和就诊类型。请先迁移 records.json。
-          </div>
-        )}
         {busy && !editor && !remove && <div className="banner">正在同步…</div>}
         {notice && (
           <button
@@ -404,23 +399,20 @@ function App({ session, exit }: { session: Session; exit: () => void }) {
         {archive ? (
           <>
             <Archive
-              key={reset}
-              {...{ attachments, category, chooseType }}
+              key={attachments ? "files" : reset}
+              {...{ attachments, view, change }}
               all={all}
-              period={period}
               selected={selected}
               select={select}
-              ops={{
-                readonly: busy || snap.legacy,
-                edit: (v) => edit({ original: v }),
-                del: (v) => del(v),
-                preview: (paths, index) => view({ paths, index }),
-                zip: (visit) => zip({ visit }),
-              }}
+              ops={ops}
             />
           </>
         ) : (
-          <Dashboard {...{ all, go, add, end, setEnd }} />
+          <Dashboard
+            view={analysis}
+            change={setAnalysis}
+            {...{ all, go, add, end, setEnd, ops }}
+          />
         )}
       </div>
       {editor && (
@@ -437,7 +429,7 @@ function App({ session, exit }: { session: Session; exit: () => void }) {
           {...preview}
           repo={repo}
           snap={snap}
-          close={() => view(undefined)}
+          close={() => setPreview(undefined)}
         />
       )}
       {output && (

@@ -1,18 +1,12 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useRef } from "react";
 import {
   PanelRight,
   ArrowDownWideNarrow,
-  ChevronLeft,
-  Ellipsis,
   Paperclip,
   FileImage,
   FileText,
   Search,
-  X,
   ChevronRight,
-  Download,
-  Pencil,
-  Trash2,
   SlidersHorizontal,
   ChevronDown,
   Check,
@@ -23,62 +17,62 @@ import {
   groups,
   files,
   day,
-  beijing,
   stats,
   money,
   cents,
   levels,
   types,
 } from "./model";
-import { Attachments } from "./Attachments";
-import { Badge, Tags, Modal } from "./ui";
-export type Operations = {
-  edit: (v: Visit) => void;
-  del: (v: Visit) => void;
-  preview: (paths: string[], index: number) => void;
-  zip: (v: Visit) => void;
-  readonly: boolean;
-};
+import { Badge, Modal, clippedTitle, usePageScroll } from "./ui";
+import { RecordPanel, type Operations } from "./VisitDetails";
 const unique = (a: string[]) => [...new Set(a.filter(Boolean))];
+export function archiveView(period = "") {
+  return {
+    q: "",
+    sort: "最新优先",
+    category: "",
+    collapsed: [] as string[],
+    f: { year: period.slice(0, 4), month: period.slice(5) } as Record<
+      string,
+      string
+    >,
+    scroll: { top: 0 },
+  };
+}
+type View = ReturnType<typeof archiveView>;
 export function Archive({
   attachments,
-  category,
-  chooseType,
+  view,
+  change,
   all,
-  period,
   selected,
   select,
   ops,
 }: {
   attachments: boolean;
-  category: string;
-  chooseType: (type: string) => void;
+  view: View;
+  change: (v: View) => void;
   all: Visit[];
-  period: string;
   selected: string;
   select: (v: string) => void;
   ops: Operations;
 }) {
-  const [actions, setActions] = useState(false),
-    [q, search] = useState(""),
-    [draft, stage] = useState<Record<string, string>>(),
-    [f, filter] = useState<Record<string, string>>({
-      year: period.slice(0, 4),
-      month: period.slice(5),
-    }),
-    [sort, order] = useState("最新优先"),
+  const { q, sort, category, f, collapsed } = view;
+  const [draft, stage] = useState<Record<string, string>>(),
     [expanded, expand] = useState(false);
-  const panel = useRef<HTMLElement>(null);
   const browse = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    browse.current?.scrollTo(0, 0);
-  }, [category, attachments, q, sort, f]);
+  usePageScroll(browse, view.scroll);
+  const order = (sort: string) => change({ ...view, sort, scroll: { top: 0 } });
   const applied: Record<string, string> = { ...f, visitType: category, sort };
-  const apply = (values: Record<string, string>) => {
+  const apply = (values: Record<string, string>, query = q) => {
     const { visitType, sort, ...rest } = values;
-    chooseType(visitType || "");
-    order(sort || "最新优先");
-    filter(rest);
+    change({
+      ...archiveView(),
+      q: query,
+      category: visitType || "",
+      sort: sort || "最新优先",
+      f: rest,
+    });
     select("");
     stage(undefined);
   };
@@ -129,36 +123,6 @@ export function Archive({
       (a, b) => (a.amount - b.amount) * (sort === "费用从高到低" ? -1 : 1),
     );
   const v = all.find((r) => r.id === selected);
-  useEffect(() => {
-    if (!v) return;
-    const wasFocused = document.activeElement;
-    const compact = window.matchMedia("(max-width:1120px)");
-    const sync = () => {
-      if (!browse.current) return;
-      browse.current.inert = compact.matches;
-      if (compact.matches) panel.current?.focus({ preventScroll: true });
-    };
-    sync();
-    compact.addEventListener("change", sync);
-    setActions(false);
-    panel.current?.scrollTo(0, 0);
-    if (expanded)
-      panel.current
-        ?.querySelector(".attach")
-        ?.scrollIntoView({ block: "nearest" });
-    const close = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector("dialog[open]"))
-        select("");
-    };
-    window.addEventListener("keydown", close);
-    return () => {
-      window.removeEventListener("keydown", close);
-      compact.removeEventListener("change", sync);
-      if (browse.current) browse.current.inert = false;
-      if (compact.matches && wasFocused instanceof HTMLElement)
-        wasFocused.focus({ preventScroll: true });
-    };
-  }, [selected, expanded]);
   const pick = (v: Visit, files = false) => {
     select(v.id);
     expand(files);
@@ -226,7 +190,15 @@ export function Archive({
             <button
               className="peek"
               aria-label="预览首条记录"
-              onClick={() => pick(visible[0])}
+              onClick={() => {
+                change({
+                  ...view,
+                  collapsed: collapsed.filter(
+                    (y) => y !== day(visible[0]).slice(0, 4),
+                  ),
+                });
+                pick(visible[0]);
+              }}
             >
               <PanelRight />
             </button>
@@ -241,7 +213,12 @@ export function Archive({
               placeholder="搜索就诊原因、地点、科室或备注"
               value={q}
               onChange={(e) => {
-                search(e.target.value);
+                change({
+                  ...view,
+                  q: e.target.value,
+                  collapsed: [],
+                  scroll: { top: 0 },
+                });
                 select("");
               }}
             />
@@ -273,8 +250,7 @@ export function Archive({
             ))}
             <button
               onClick={() => {
-                apply({});
-                search("");
+                apply({}, "");
               }}
             >
               清空
@@ -343,12 +319,21 @@ export function Archive({
                   {year && (
                     <div className="yearHead">
                       <button
-                        onClick={() =>
-                          apply({
-                            ...applied,
-                            year: year === f.year ? "" : year,
-                          })
-                        }
+                        aria-expanded={!collapsed.includes(year)}
+                        onClick={() => {
+                          const closed = collapsed.includes(year);
+                          if (
+                            !closed &&
+                            items.some((item) => item.id === selected)
+                          )
+                            select("");
+                          change({
+                            ...view,
+                            collapsed: closed
+                              ? collapsed.filter((y) => y !== year)
+                              : [...collapsed, year],
+                          });
+                        }}
                       >
                         {year} 年<ChevronDown size={16} />
                       </button>
@@ -357,41 +342,47 @@ export function Archive({
                       </small>
                     </div>
                   )}
-                  {items.map((r) => (
-                    <div
-                      key={r.id}
-                      className={
-                        "tableRow " + (r.id === selected ? "selected" : "")
-                      }
-                      onClick={() => pick(r)}
-                    >
-                      <time className={grouped ? "" : "full"} dateTime={day(r)}>
-                        {grouped ? day(r).slice(5).replace("-", ".") : day(r)}
-                      </time>
-                      <span className="dept">{r.department || "—"}</span>
-                      <button className="reason" title={r.symptom}>
-                        {r.symptom}
-                      </button>
-                      <span className="typeCell">
-                        <Badge v={r.visitType} />
-                      </span>
-                      <span className="levelCell">
-                        <Badge v={r.severity ?? "暂不评级"} />
-                      </span>
-                      <b>{money(cents(r)).slice(1)}</b>
-                      <button
-                        className="clip"
-                        aria-label={"附件 " + files(r).length}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          pick(r, true);
-                        }}
+                  {!collapsed.includes(year) &&
+                    items.map((r) => (
+                      <div
+                        key={r.id}
+                        className={
+                          "tableRow " + (r.id === selected ? "selected" : "")
+                        }
+                        onClick={() => pick(r)}
                       >
-                        <Paperclip size={16} />
-                        {files(r).length}
-                      </button>
-                    </div>
-                  ))}
+                        <time
+                          className={grouped ? "" : "full"}
+                          dateTime={day(r)}
+                        >
+                          {grouped ? day(r).slice(5).replace("-", ".") : day(r)}
+                        </time>
+                        <span className="dept" onMouseEnter={clippedTitle}>
+                          {r.department || "—"}
+                        </span>
+                        <button className="reason" onMouseEnter={clippedTitle}>
+                          {r.symptom}
+                        </button>
+                        <span className="typeCell">
+                          <Badge v={r.visitType} />
+                        </span>
+                        <span className="levelCell">
+                          <Badge v={r.severity ?? "暂不评级"} />
+                        </span>
+                        <b>{money(cents(r)).slice(1)}</b>
+                        <button
+                          className="clip"
+                          aria-label={"附件 " + files(r).length}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            pick(r, true);
+                          }}
+                        >
+                          <Paperclip size={16} />
+                          {files(r).length}
+                        </button>
+                      </div>
+                    ))}
                 </section>
               ),
             )}
@@ -401,8 +392,8 @@ export function Archive({
             <section className="fileGroup" key={r.id}>
               <button className="fileHeading" onClick={() => pick(r)}>
                 <time>{day(r)}</time>
-                <span>{r.symptom}</span>
-                <span>
+                <span onMouseEnter={clippedTitle}>{r.symptom}</span>
+                <span onMouseEnter={clippedTitle}>
                   {r.location}　{r.department}　·　{count(r)} 份
                 </span>
                 <ChevronRight size={17} />
@@ -434,101 +425,14 @@ export function Archive({
         )}
       </div>
       {v && (
-        <aside
-          className="detail"
-          aria-label="就诊详情"
-          tabIndex={-1}
-          ref={panel}
-        >
-          <div className="dialogHead">
-            <button className="back" onClick={() => select("")}>
-              <ChevronLeft />
-              {attachments ? "附件浏览" : "全部记录"}
-            </button>
-            <span className="previewTitle">
-              <PanelRight />
-              记录预览
-            </span>
-            <button aria-label="更多操作" onClick={() => setActions(true)}>
-              <Ellipsis />
-            </button>
-            <button
-              className="closeDetail"
-              aria-label="关闭详情"
-              onClick={() => select("")}
-            >
-              <X />
-            </button>
-          </div>
-          {actions && (
-            <Modal title="记录操作" close={() => setActions(false)}>
-              <div className="detailsBody">
-                <button
-                  disabled={ops.readonly}
-                  className="danger"
-                  onClick={() => {
-                    setActions(false);
-                    ops.del(v);
-                  }}
-                >
-                  <Trash2 />
-                  删除就诊
-                </button>
-              </div>
-            </Modal>
-          )}
-          <div className="detailsBody">
-            <div className="subject">
-              <strong>{v.symptom}</strong>
-              <Tags v={v} />
-            </div>
-            <dl>
-              {[
-                ["就诊时间", beijing(v.date).replace("T", "　")],
-                ["就诊地点", v.location || "—"],
-                ["科室", v.department || "—"],
-                ["报销前费用", money(cents(v))],
-              ].map(([label, value]) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ))}
-            </dl>
-            <h3>病情详述</h3>
-            <p>{v.description || "—"}</p>
-            <h3>备注</h3>
-            <p>{v.remarks || "—"}</p>
-            <Attachments
-              key={v.id + expanded}
-              visit={v}
-              expanded={expanded}
-              preview={ops.preview}
-            />
-          </div>
-          <footer>
-            <button className="secondary" onClick={() => ops.zip(v)}>
-              <Download />
-              导出档案
-            </button>
-            <span />
-            {!ops.readonly && (
-              <>
-                <button
-                  className="danger"
-                  aria-label="删除就诊"
-                  onClick={() => ops.del(v)}
-                >
-                  <Trash2 />
-                </button>
-                <button className="primary" onClick={() => ops.edit(v)}>
-                  <Pencil />
-                  编辑
-                </button>
-              </>
-            )}
-          </footer>
-        </aside>
+        <RecordPanel
+          v={v}
+          ops={ops}
+          select={select}
+          expanded={expanded}
+          browse={browse}
+          backLabel={attachments ? "附件浏览" : "全部记录"}
+        />
       )}
     </main>
   );

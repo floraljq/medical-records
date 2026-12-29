@@ -147,8 +147,8 @@ export class Repo {
     } catch {
       throw new Problem("records.json 不是有效 JSON，未执行写入。");
     }
-    const legacy = validate(data, !write);
-    return { data, legacy, sha: head, last: write ? shaOf(history[0]) : "" };
+    validate(data);
+    return { data, sha: head, last: write ? shaOf(history[0]) : "" };
   }
   async file(path: string, sha: string, signal: AbortSignal) {
     const response = await this.request(
@@ -201,7 +201,7 @@ export class Repo {
         });
         const sha = result?.sha || result?.id || result?.commit?.sha;
         if (typeof sha === "string" && /^[a-f0-9]{40,64}$/i.test(sha))
-          return { sha, last: sha, data, legacy: false };
+          return { sha, last: sha, data };
       } catch (e: any) {
         if (e.status && e.status < 500 && ![409, 422, 408].includes(e.status))
           throw e;

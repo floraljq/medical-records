@@ -61,7 +61,7 @@ test("合并不同字段、保留远端冲突值，远端删除不复活", () =>
   s.cases = [];
   assert.throws(() => plan(s, change, () => true));
 });
-test("附件与索引单提交边界，路径安全及旧版只读", () => {
+test("附件与索引单提交边界及路径安全", () => {
   const added = Array.from({ length: 99 }, () => ({
     group: "medicalRecords",
     file: new File(["a"], "a.png"),
@@ -74,12 +74,19 @@ test("附件与索引单提交边界，路径安全及旧版只读", () => {
     plan(snapshot(), { ...change, added: [...added, added[0]] }, () => true),
   );
   const s = snapshot();
-  delete s.cases[0].visitType;
-  s.cases[0].severity = "治疗中";
-  assert.equal(validate(s, true), true);
-  assert.throws(() => validate(s));
   s.cases[0].attachments.invoices.push("../a");
-  assert.throws(() => validate(s, true));
+  assert.throws(() => validate(s), /附件路径/);
+});
+test("只接收完整的就诊字段，允许空科室和暂不评级", () => {
+  validate(snapshot());
+  for (const key of ["department", "visitType", "severity"]) {
+    const d = snapshot();
+    delete d.cases[0][key];
+    assert.throws(() => validate(d), /科室、类型或程度/);
+  }
+  const d = snapshot();
+  d.cases[0].severity = "治疗中";
+  assert.throws(() => validate(d), /程度/);
 });
 test("提交丢失响应时回读确认，禁止盲目重发", async () => {
   const repo = new Repo("https://gitee.com/example/test", "test");
@@ -125,4 +132,15 @@ test("拒绝超限附件、重复 ID 及无效程度", () => {
   s.cases.pop();
   s.cases[0].severity = "治疗中";
   assert.throws(() => validate(s));
+});
+test("加载与提交前读取执行相同的字段校验", async () => {
+  const repo = new Repo("https://gitee.com/example/test", "test");
+  const d = snapshot();
+  delete d.cases[0].visitType;
+  repo.request = async (path) =>
+    path.startsWith("/commits")
+      ? [{ sha: "a".repeat(40) }]
+      : { content: Buffer.from(JSON.stringify(d)).toString("base64") };
+  await assert.rejects(repo.read(), /类型/);
+  await assert.rejects(repo.read(true), /类型/);
 });

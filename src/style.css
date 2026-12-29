@@ -428,10 +428,20 @@ dt {
 .level {
   color: #57586c;
 }
+.level[data-label="轻微"] {
+  color: #107360;
+}
+.level[data-label="中等"] {
+  color: #965010;
+}
+.level[data-label="暂不评级"] {
+  color: #6553a0;
+}
 .level[data-label="严重"] {
   color: var(--danger);
 }
-.archive {
+.archive,
+.analysisLayout {
   display: flex;
   min-height: 0;
   flex: 1;
@@ -542,8 +552,7 @@ textarea::placeholder {
   outline: 0;
 }
 .filterSelect select:focus-visible {
-  outline: 1px dashed var(--muted);
-  outline-offset: -4px;
+  box-shadow: inset 0 0 0 1px #a39bc7;
 }
 .quick .filterSelect select {
   background: var(--fog);
@@ -949,6 +958,15 @@ details[open] summary > svg:last-child {
   background: #ffffffdc;
   border-radius: 3px;
 }
+.plot button:first-of-type:not(:last-child) span {
+  left: -12px;
+  transform: none;
+}
+.plot button:last-child:not(:first-of-type) span {
+  left: auto;
+  right: -12px;
+  transform: none;
+}
 .plot button b {
   position: absolute;
   top: calc(100% + 11px);
@@ -1155,7 +1173,9 @@ details[open] summary > svg:last-child {
 .recentrow {
   width: 100%;
   display: grid;
-  grid-template-columns: 1.2fr 1.6fr 1.39fr 1fr 1fr auto;
+  grid-template-columns:
+    clamp(104px, 10vw, 155px) minmax(0, 1fr)
+    206px 74px minmax(106px, 11%) 20px;
   text-align: left;
   color: var(--ink);
   padding: 12px 2%;
@@ -1175,15 +1195,29 @@ details[open] summary > svg:last-child {
   font-size: 13px;
   gap: 9px;
 }
-.recentrow time b {
-  font-size: 26px;
+.recentrow .tags {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 4px;
+}
+.recentrow > small {
+  white-space: nowrap;
+}
+.recentrow > small svg {
+  width: 16px;
+}
+.recentrow strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .recentrow b {
   display: block;
   font-size: 17px;
   color: var(--ink);
 }
-.recentrow small {
+.recentrow span small {
   display: block;
   font-size: 14px;
 }
@@ -1483,8 +1517,9 @@ textarea {
     width: 38px;
     justify-content: center;
   }
-  .split .sort:focus-within {
-    outline: 1px dashed var(--muted);
+  .split .sort:has(select:focus-visible) {
+    border-radius: 8px;
+    box-shadow: inset 0 0 0 1px #a39bc7;
   }
   .split .sort .filterSelect svg {
     display: none;
@@ -1545,10 +1580,16 @@ textarea {
     font-size: 14px;
   }
   .recentrow {
-    grid-template-columns: 1fr 1.3fr 1.4fr 0.9fr auto;
+    grid-template-columns: 96px minmax(0, 1fr) 183px 60px 101px 16px;
+    gap: 8px;
+    padding-inline: 12px;
+  }
+  .recentrow strong {
+    font-size: 16px;
   }
   .recentrow > small {
-    display: none;
+    font-size: 13px;
+    gap: 5px;
   }
   .recentrow time {
     flex-direction: column;
@@ -1594,10 +1635,7 @@ textarea {
   .modes button {
     font-size: 16px;
   }
-  .recentrow .tags {
-    flex-direction: column;
-    align-items: start;
-  }
+
   .topline small {
     font-size: 13px;
   }
@@ -2038,15 +2076,7 @@ textarea {
     display: block;
     font-size: 12px;
   }
-  .plot button:last-child span {
-    left: auto;
-    transform: none;
-    right: -15px;
-  }
-  .plot button:first-of-type span {
-    left: -15px;
-    transform: none;
-  }
+
   .gridline span {
     font-size: 11px;
   }
@@ -2129,6 +2159,9 @@ textarea {
     grid-template-areas: "reason cost arrow" "date cost arrow" "tags tags tags";
     padding: 13px;
     gap: 6px;
+  }
+  .recentrow > small {
+    display: none;
   }
   .recentrow > span:nth-child(2) {
     grid-area: reason;
@@ -2513,4 +2546,164 @@ textarea {
   .matrix .tip {
     display: none;
   }
+}
+
+.recentrow[aria-pressed="true"] {
+  background: var(--soft);
+  box-shadow: inset 3px 0 var(--accent);
+}
+@media (min-width: 1121px) {
+  .analysisLayout:has(.detail) .dash {
+    --pad: clamp(14px, 1.4vw, 24px);
+    container-type: inline-size;
+  }
+  @container (max-width:900px) {
+    .totals {
+      gap: 10px;
+      justify-content: space-between;
+      font-size: 14px;
+    }
+    .totals small {
+      display: none;
+    }
+    .chartControls {
+      gap: 16px;
+    }
+    .charts {
+      grid-template-columns: 1fr 1fr;
+    }
+    .plot {
+      margin-inline: 35px 16px;
+    }
+    .plot button span {
+      font-size: 11px;
+    }
+    .recentrow {
+      grid-template-columns: 96px minmax(0, 1fr) 178px 56px 98px 16px;
+      gap: 7px;
+      padding-inline: 10px;
+    }
+    .recentrow strong {
+      font-size: 16px;
+    }
+    .recentrow > small {
+      font-size: 13px;
+      gap: 4px;
+    }
+    .months strong {
+      font-size: 16px;
+    }
+  }
+  @container (max-width:660px) {
+    .modes {
+      gap: 12px;
+    }
+    .modes button {
+      font-size: 16px;
+    }
+    .totals {
+      font-size: 13px;
+      gap: 6px;
+    }
+    .chartControls .secondary {
+      padding-inline: 12px;
+    }
+    .months {
+      gap: 4px;
+    }
+    .months > div button {
+      font-size: 17px;
+    }
+    .months strong {
+      font-size: 14px;
+    }
+    .plot button b {
+      font-size: 11px;
+    }
+    .plot button span {
+      font-size: 10px;
+    }
+    .recentrow {
+      grid-template-columns: 86px minmax(0, 1fr) 164px 46px 79px;
+      gap: 5px;
+      padding-inline: 7px;
+    }
+    .recentrow > svg {
+      display: none;
+    }
+    .recentrow time b,
+    .recentrow strong {
+      font-size: 14px;
+    }
+    .recentrow .level {
+      font-size: 13px;
+    }
+  }
+}
+.yearHead button[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+.yearHead button {
+  min-height: 36px;
+}
+@media (min-width: 851px) {
+  .mobileHistory,
+  .detail .mobileActions {
+    display: none;
+  }
+}
+@media (max-width: 850px) {
+  .totals .sum .mobileHistory {
+    display: inline;
+    font-weight: 500;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .totals .sum {
+    justify-content: start;
+    gap: 7px;
+    font-size: clamp(19px, 6vw, 25px);
+    overflow-wrap: anywhere;
+  }
+  .sum svg {
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+  .matchRows {
+    order: 1;
+  }
+  .scope {
+    padding: 0;
+    gap: 14px;
+  }
+  .detail .mobileActions {
+    margin-left: auto;
+  }
+  .yearHead button {
+    min-height: 44px;
+  }
+  .amountField label {
+    font-size: 13px;
+  }
+}
+.amountField {
+  position: relative;
+  min-width: 0;
+}
+.amountField button {
+  position: absolute;
+  bottom: 1px;
+  right: 1px;
+  min-height: 42px;
+  padding: 0 9px;
+  font-size: 13px;
+  border-radius: 8px;
+  color: var(--accent);
+}
+fieldset .amountField input[type="number"]:not([type="file"], [type="radio"]) {
+  padding-right: 59px;
+  appearance: textfield;
+}
+.amountField input::-webkit-inner-spin-button {
+  appearance: none;
 }

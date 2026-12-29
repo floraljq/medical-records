@@ -187,12 +187,43 @@ const png = Buffer.from(
       samples.filter((v) => v.visitType === "复查").length,
     );
     await p.locator(".categories button").nth(1).click();
+    const years = p.locator(".yearHead button");
+    const yearCount = await years.count();
+    await years.first().click();
+    assert.equal(await years.count(), yearCount);
+    assert.equal(await years.first().getAttribute("aria-expanded"), "false");
+    assert.equal(
+      await p.locator(".yearGroup").first().locator(".reason").count(),
+      0,
+    );
+    await click("附件浏览");
+    await p.locator(".mainNav button").first().click();
+    assert.equal(await years.first().getAttribute("aria-expanded"), "false");
+    await years.first().click();
     await click("数据分析");
     assert.deepEqual(
       await p.locator(".recentrow .kind").allTextContents(),
       samples.slice(0, 5).map((x) => x.visitType),
     );
     await shot("dash");
+    const checkAligned = async () => {
+      const cells = await p
+        .locator(".recentrow")
+        .evaluateAll((rows) =>
+          rows.map((el) =>
+            [".kind", ".level"].map(
+              (q) => el.querySelector(q).getBoundingClientRect().left,
+            ),
+          ),
+        );
+      assert(
+        cells.length > 1 &&
+          cells.every(
+            ([a, b]) => a === cells[0][0] && b === cells[0][1] && a < b,
+          ),
+      );
+    };
+    await checkAligned();
     await click("费用摘要");
     assert(
       (await p.locator(".totals .sum").innerText()).includes(
@@ -208,6 +239,45 @@ const png = Buffer.from(
       await p.locator(".recentrow").count(),
       samples.filter((v) => v.date.startsWith("2025")).length,
     );
+    await checkAligned();
+    await p.locator(".recentrow").first().click();
+    await p.waitForSelector(".analysisLayout .detail");
+    for (const width of [1121, 1280, 1440]) {
+      await p.setViewportSize({ width, height: 900 });
+      assert(
+        await p.evaluate(() => {
+          const panel = document
+              .querySelector(".analysisLayout .detail")
+              .getBoundingClientRect(),
+            dash = document.querySelector(".dash");
+          return (
+            panel.right === innerWidth &&
+            dash.getBoundingClientRect().right <= panel.left &&
+            dash.scrollWidth <= dash.clientWidth &&
+            [...document.querySelectorAll(".recentrow")].every(
+              (r) => r.scrollWidth <= r.clientWidth,
+            )
+          );
+        }),
+        "right preview " + width,
+      );
+      await shot("preview" + width);
+    }
+    await shot("yearPreview");
+    await p.locator(".recentrow").nth(1).click();
+    assert.equal(
+      await p.locator(".detail .subject strong").innerText(),
+      await p
+        .locator(".recentrow")
+        .nth(1)
+        .locator("span b")
+        .first()
+        .innerText(),
+    );
+    await checkAligned();
+    await p.keyboard.press("Escape");
+    assert(p.url().endsWith("#overview"));
+    assert((await p.locator(".matchHead").innerText()).includes("2025"));
     await p.locator('.plot button[aria-label^="2026"]').click();
     await p.locator('.months button[aria-label^="2026-12"]').click();
     assert.equal(await p.locator(".recentrow").count(), 1);
@@ -228,6 +298,18 @@ const png = Buffer.from(
       await p.setViewportSize({ width, height });
       await p.locator(".dash").evaluate((el) => (el.scrollTop = 0));
       await shot("screen" + width);
+      if (width > 850)
+        assert(
+          await p.evaluate(() => {
+            const first = document
+              .querySelector(".plot button i span")
+              .getBoundingClientRect();
+            return Array.from(
+              document.querySelectorAll(".gridline span"),
+            ).every((el) => el.getBoundingClientRect().right < first.left);
+          }),
+          "axis " + width,
+        );
       await click("就诊次数");
       const december = p.locator(
         '.months button[aria-label^="2026-12"] strong',
@@ -263,6 +345,14 @@ const png = Buffer.from(
       assert.equal(await december.innerText(), "80");
     }
     await p.setViewportSize({ width: 1440, height: 900 });
+    await click("统计详情");
+    assert.equal(await p.locator(".breakdown strong").innerText(), "¥80.00");
+    assert.match(
+      await p.locator(".breakdown small").innerText(),
+      /2026 年 12 月/,
+    );
+    await shot("monthly");
+    await click("关闭");
     await click("查看当月记录");
     await rows.first().waitFor();
     assert.equal(await rows.count(), 1);
@@ -287,6 +377,7 @@ const png = Buffer.from(
     }
     await click("附件浏览");
     await shot("files");
+    assert.equal(await p.getByLabel("月份", { exact: true }).inputValue(), "");
     await p.getByLabel("月份", { exact: true }).selectOption("01");
     assert.equal(
       await p.locator(".fileGroup").count(),
@@ -296,9 +387,28 @@ const png = Buffer.from(
           Object.values(v.attachments).flat().length,
       ).length,
     );
+    await p.locator(".mainNav button").first().click();
+    assert.match(await p.locator(".results").innerText(), /月份 · 12/);
+    await click("附件浏览");
+    assert.equal(
+      await p.getByLabel("月份", { exact: true }).inputValue(),
+      "01",
+    );
     await click("清空");
     await click("数据分析");
+    assert.match(await p.locator(".matchHead").innerText(), /2026 年 12 月/);
     await p.locator(".recentrow").first().click();
+    await p.waitForSelector(".analysisLayout .detail");
+    assert(p.url().endsWith("#overview"));
+    await p.locator(".analysisLayout .detail summary").first().click();
+    await p.locator(".analysisLayout .detail .fileline").first().click();
+    await p.waitForSelector(".stage img");
+    await p.locator(".viewer .dialogHead button").click();
+    await click("关闭详情");
+    await click("恢复默认");
+    assert.equal(await p.locator(".recentrow").count(), 5);
+    await click("查看全部");
+    await rows.first().click();
     await p.waitForSelector(".detail");
     assert.deepEqual(
       await rows.locator(".typeCell .badge").allTextContents(),
@@ -363,9 +473,18 @@ const png = Buffer.from(
     await p.getByText("待上传").waitFor();
     await shot("upload");
     await click("保存记录");
+    assert(
+      await p
+        .locator("#visitAmount")
+        .evaluate((el) => el.validity.valueMissing),
+    );
+    assert.equal(posts, 0);
+    await click("零费用");
+    await click("保存记录");
     await p.waitForSelector(".drawer", { state: "detached" });
     assert.equal(data.cases.length, 33);
     await click("编辑");
+    assert.equal(await p.locator("#visitAmount").inputValue(), "0");
     const reason =
       "模拟修改，这是一条需要自然换行的很长很长的就诊原因，检查标题是否从图标右侧开始排列";
     await p.getByLabel("就诊原因").fill(reason);
@@ -381,6 +500,12 @@ const png = Buffer.from(
             el.scrollWidth <= el.clientWidth &&
             el.querySelector("strong").getClientRects().length > 1,
         ),
+    );
+    assert.equal(await p.locator(".mobileActions").isVisible(), false);
+    await rows.first().locator(".reason").hover();
+    assert.equal(
+      await rows.first().locator(".reason").getAttribute("title"),
+      reason,
     );
     await click("删除就诊");
     await shot("delete");
@@ -451,16 +576,29 @@ const png = Buffer.from(
     assert.equal(await mobile.locator(".recentrow").count(), 1);
     assert.equal(await mobile.locator(".tip:visible").count(), 0);
     await mobile.locator(".recentrow").tap();
-    await mobile.locator(".back").tap();
+    await mobile.locator(".analysisLayout .detail .back").tap();
+    assert(mobile.url().endsWith("#overview"));
+    assert.equal(await mobile.locator(".recentrow").count(), 1);
+    await tap("全部记录");
     await mobile.locator(".browse").evaluate((el) => (el.scrollTop = 555));
     const y = await mobile.locator(".browse").evaluate((el) => el.scrollTop);
     await mobile.locator(".reason").nth(6).tap();
+    await tap("更多操作");
+    assert(await mobile.getByRole("button", { name: "删除就诊" }).isVisible());
+    await tap("关闭");
     await mobile.locator(".back").tap();
+    await tap("数据分析");
+    assert.equal(
+      await mobile.locator(".matrix button[aria-pressed=true]").count(),
+      1,
+    );
+    await tap("全部记录");
     assert.equal(
       await mobile.locator(".browse").evaluate((el) => el.scrollTop),
       y,
     );
     await tap("新增就诊");
+    await mobile.screenshot({ path: output + "/mobileEditor.png" });
     await tap("取消");
     await tap("数据管理");
     await tap("退出登录");

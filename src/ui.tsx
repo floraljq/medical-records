@@ -1,4 +1,11 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  type RefObject,
+  type MouseEvent,
+  useEffect,
+  useRef,
+  type ReactNode,
+} from "react";
 import {
   Layers,
   X,
@@ -89,4 +96,22 @@ export function Modal({
       {children}
     </dialog>
   );
+}
+
+// Save the scroll offset before the route unmounts, while the element is still laid out.
+export function usePageScroll(
+  ref: RefObject<HTMLElement | null>,
+  memory: { top: number },
+) {
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    el.scrollTop = memory.top;
+    return () => {
+      memory.top = el.scrollTop;
+    };
+  }, [ref, memory]);
+}
+export function clippedTitle(e: MouseEvent<HTMLElement>) {
+  const el = e.currentTarget;
+  el.title = el.scrollWidth > el.clientWidth ? el.textContent || "" : "";
 }

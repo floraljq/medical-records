@@ -36,7 +36,6 @@ export type Snapshot = {
   data: Data;
   sha: string;
   last: string;
-  legacy: boolean;
 };
 export const beijing = (v: string | number = Date.now()) =>
   new Date(new Date(v).getTime() + 28800000).toISOString().slice(0, 16);
@@ -104,14 +103,13 @@ const utc = (v: string) =>
   new Date(v).toISOString().slice(0, 19) === v.slice(0, 19);
 export const formats = /\.(png|jpe?g|webp|gif|heic|heif|avif|bmp|tiff?|pdf)$/i;
 export const files = (v: Visit) => groups.flatMap((k) => v.attachments[k]);
-export function validate(d: Data, allowLegacy = false) {
+export function validate(d: Data) {
   check(
     d && Array.isArray(d.cases) && utc(d.lastUpdateTime),
     "records.json 顶层结构或更新时间无效",
   );
   const ids = new Set(),
     paths = new Set();
-  let legacy = false;
   for (const [i, v] of d.cases.entries()) {
     const error = "第 " + (i + 1) + " 条记录";
     check(
@@ -129,19 +127,12 @@ export function validate(d: Data, allowLegacy = false) {
         v.symptom.trim(),
       error + " 基础字段无效",
     );
-    if (allowLegacy && v.visitType === undefined) {
-      legacy = true;
-      check(
-        [...levels, "治疗中"].includes(v.severity || ""),
-        error + " 旧评级无效",
-      );
-    } else
-      check(
-        typeof v.department === "string" &&
-          types.includes(v.visitType) &&
-          (v.severity === null || levels.includes(v.severity)),
-        error + " 科室、类型或程度不符合新版格式",
-      );
+    check(
+      typeof v.department === "string" &&
+        types.includes(v.visitType) &&
+        (v.severity === null || levels.includes(v.severity)),
+      error + " 科室、类型或程度格式无效",
+    );
     check(
       v.attachments && Object.keys(v.attachments).length === 4,
       error + " 附件分类异常",
@@ -163,16 +154,6 @@ export function validate(d: Data, allowLegacy = false) {
       }
     }
   }
-  return legacy;
-}
-export function display(v: Visit): Visit {
-  if (v.visitType) return v;
-  return {
-    ...v,
-    department: v.department || "",
-    visitType: v.severity === "治疗中" ? "延续治疗" : "旧版未分类",
-    severity: v.severity === "治疗中" ? null : v.severity,
-  };
 }
 export function random4() {
   return Array.from(crypto.getRandomValues(new Uint8Array(4)), (n) =>

@@ -28,7 +28,7 @@ export function Editor({
 }) {
   const [base] = useState(() => original || empty()),
     [v, set] = useState(base),
-    [amount, cost] = useState(base.amount ? String(base.amount) : ""),
+    [amount, cost] = useState(original ? String(base.amount) : ""),
     [added, add] = useState<Pending[]>([]),
     [removed, remove] = useState<string[]>([]),
     [error, warn] = useState("");
@@ -36,7 +36,7 @@ export function Editor({
     v !== base ||
     added.length ||
     removed.length ||
-    Number(amount) !== base.amount;
+    amount !== (original ? String(base.amount) : "");
   const cancel = () => {
     if (!busy && (!dirty || confirm("放弃尚未保存的内容？"))) close();
   };
@@ -44,6 +44,7 @@ export function Editor({
     if (busy) return;
     if (!v.symptom.trim()) return warn("请填写就诊原因");
     if (!v.date) return warn("请选择北京时间");
+    if (!amount.trim()) return warn("请填写报销前费用");
     const draft = { ...v, amount: Number(amount) };
     if (!draft.id) {
       do {
@@ -91,18 +92,23 @@ export function Editor({
                 }
               />
             </label>
-            <label>
-              报销前费用（元）
+            <div className="amountField">
+              <label htmlFor="visitAmount">报销前费用（元）</label>
               <input
+                id="visitAmount"
+                required
                 type="number"
                 inputMode="decimal"
                 min="0"
                 step="0.01"
                 value={amount}
-                placeholder="未填写按 0 元保存"
+                placeholder="必填"
                 onChange={(e) => cost(e.target.value)}
               />
-            </label>
+              <button type="button" onClick={() => cost("0")}>
+                零费用
+              </button>
+            </div>
           </div>
           <label>
             就诊原因
